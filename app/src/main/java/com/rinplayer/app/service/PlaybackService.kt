@@ -6,9 +6,9 @@ import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
-import com.rinplayer.app.core.player.AudioFocusManager
 import com.rinplayer.app.core.player.BecomingNoisyReceiver
 import com.rinplayer.app.core.player.PlayerManager
+import com.rinplayer.app.util.DiagLog
 
 /**
  * 后台播放服务（Media3 MediaSessionService）。
@@ -21,10 +21,10 @@ import com.rinplayer.app.core.player.PlayerManager
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
-    private var audioFocusManager: AudioFocusManager? = null
     private var noisyReceiver: BecomingNoisyReceiver? = null
 
     override fun onCreate() {
+        DiagLog.d("Service", "onCreate")
         super.onCreate()
 
         // 若服务被系统多次重建，先释放旧的 session（其 player 由 PlayerManager 持有，不重复创建）
@@ -48,10 +48,7 @@ class PlaybackService : MediaSessionService() {
             )
             .build()
 
-        // 音频焦点
-        if (audioFocusManager == null) {
-            audioFocusManager = AudioFocusManager(this).also { it.requestFocus() }
-        }
+        // 音频焦点与耳机插拔由 ExoPlayer 内部处理（handleAudioFocus=true / handleAudioBecomingNoisy=true）
 
         if (noisyReceiver == null) {
             val noisy = BecomingNoisyReceiver(this) {
@@ -70,9 +67,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        DiagLog.d("Service", "onDestroy")
         // 不 release player：PlayerManager 单例与 UI 共享该引用，且同进程。
         // 进程结束时 ExoPlayer 资源由系统自动回收。
-        audioFocusManager?.abandonFocus()
         noisyReceiver?.unregister()
         mediaSession?.release()
         mediaSession = null

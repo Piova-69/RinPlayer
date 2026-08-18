@@ -100,6 +100,7 @@
     <string name="settings_motion">动效</string>
     <string name="settings_subtitle">字幕</string>
     <string name="settings_playback">播放</string>
+    <string name="settings_diagnostics">诊断日志</string>
     <string name="settings_about">关于</string>
 
     <!-- 主题设置 -->

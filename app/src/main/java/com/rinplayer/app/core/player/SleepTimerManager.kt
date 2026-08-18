@@ -1,5 +1,6 @@
 package com.rinplayer.app.core.player
 
+import com.rinplayer.app.util.DiagLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -91,6 +92,7 @@ class SleepTimerManager(private val scope: CoroutineScope) {
     }
 
     private fun triggerStop() {
+        DiagLog.d("SleepTimer", "triggerStop")
         cancel()
         PlayerManager.pause()
     }

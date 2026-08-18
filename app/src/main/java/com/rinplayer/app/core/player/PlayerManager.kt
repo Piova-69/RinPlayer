@@ -10,6 +10,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.rinplayer.app.domain.model.AudioFile
 import com.rinplayer.app.data.repository.PlaybackPositionRepository
 import com.rinplayer.app.data.repository.SettingsRepository
+import com.rinplayer.app.util.DiagLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -94,22 +95,27 @@ object PlayerManager {
      */
     fun getOrCreatePlayer(context: Context): ExoPlayer {
         val existing = player
-        if (existing != null) return existing
+        if (existing != null) {
+            DiagLog.d("Player", "getOrCreatePlayer returning existing")
+            return existing
+        }
+        DiagLog.d("Player", "getOrCreatePlayer creating new ExoPlayer")
         val newPlayer = ExoPlayer.Builder(context)
             .setAudioAttributes(
                 androidx.media3.common.AudioAttributes.Builder()
                     .setUsage(androidx.media3.common.C.USAGE_MEDIA)
                     .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(),
-                /* handleAudioFocus = */ false
+                /* handleAudioFocus = */ true
             )
-            .setHandleAudioBecomingNoisy(false)
+            .setHandleAudioBecomingNoisy(true)
             .build()
         attachPlayer(newPlayer)
         return newPlayer
     }
 
     fun attachPlayer(exoPlayer: ExoPlayer) {
+        DiagLog.d("Player", "attachPlayer player=${System.identityHashCode(exoPlayer)}")
         if (player === exoPlayer) return
         player?.removeListener(playerListener)
         player = exoPlayer
@@ -120,6 +126,7 @@ object PlayerManager {
 
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            DiagLog.d("Player", "onMediaItemTransition reason=$reason idx=${player?.currentMediaItemIndex}")
             syncCurrentFromPlayer()
             handleSkipIntro()
             sleepTimerManager.onTrackEnded()
@@ -129,13 +136,18 @@ object PlayerManager {
         override fun onPlaybackStateChanged(playbackState: Int) {
             _isBuffering.value = playbackState == Player.STATE_BUFFERING
             when (playbackState) {
+                Player.STATE_BUFFERING -> DiagLog.d("Player", "state=BUFFERING")
+                Player.STATE_READY -> DiagLog.d("Player", "state=READY pos=${player?.currentPosition} dur=${player?.duration}")
                 Player.STATE_ENDED -> {
+                    DiagLog.d("Player", "state=ENDED")
                     _isPlaying.value = false
                 }
+                Player.STATE_IDLE -> DiagLog.d("Player", "state=IDLE")
             }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            DiagLog.d("Player", "isPlaying=$isPlaying")
             _isPlaying.value = isPlaying
             if (isPlaying) {
                 recordPlayback()
@@ -148,6 +160,7 @@ object PlayerManager {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            DiagLog.e("Player", "onPlayerError code=${error.errorCode} msg=${error.message}", error)
             _error.value = error
             _isPlaying.value = false
         }
@@ -155,6 +168,7 @@ object PlayerManager {
 
     // ---- 队列操作 ----
     fun playQueue(songs: List<AudioFile>, startIndex: Int = 0) {
+        DiagLog.d("Player", "playQueue size=${songs.size} start=$startIndex playerReady=$_playerReady")
         val exo = player
         if (songs.isEmpty()) return
         applyPlaybackDefaults()
@@ -395,7 +409,8 @@ object PlayerManager {
                     val exo = player ?: break
                     _positionMs.value = exo.currentPosition
                     _durationMs.value = exo.duration
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    DiagLog.e("Player", "positionPolling error", e)
                     break
                 }
                 delay(500)
@@ -414,8 +429,8 @@ object PlayerManager {
         val settings = settingsRepository ?: return
         skipWatchJob = scope.launch {
             // 读取一次片头/片尾设置（避免每次循环读取 DataStore）
-            val skipIntroMs = try { settings.skipIntroMsFlow.first() } catch (_: Exception) { 0L }
-            val skipOutroMs = try { settings.skipOutroMsFlow.first() } catch (_: Exception) { 0L }
+            val skipIntroMs = try { settings.skipIntroMsFlow.first() } catch (e: Exception) { DiagLog.e("Player", "read skipIntro", e); 0L }
+            val skipOutroMs = try { settings.skipOutroMsFlow.first() } catch (e: Exception) { DiagLog.e("Player", "read skipOutro", e); 0L }
             while (true) {
                 delay(1000)
                 try {
@@ -432,8 +447,8 @@ object PlayerManager {
                         next()
                         continue
                     }
-                } catch (_: Exception) {
-                    // 忽略偶发异常，避免协程崩溃
+                } catch (e: Exception) {
+                    DiagLog.e("Player", "skipWatch error", e)
                 }
             }
         }

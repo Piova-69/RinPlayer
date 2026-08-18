@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -35,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.rinplayer.app.R
 import com.rinplayer.app.ui.settings.page.AboutPage
+import com.rinplayer.app.ui.settings.page.DiagnosticsPage
 import com.rinplayer.app.ui.settings.page.GeneralSettingsPage
 import com.rinplayer.app.ui.settings.page.MotionSettingsPage
 import com.rinplayer.app.ui.settings.page.PersonalizationPage
@@ -49,6 +51,7 @@ private enum class SettingsPageEntry(val titleRes: Int, val icon: androidx.compo
     Motion(R.string.settings_motion, Icons.Outlined.MotionPhotosOn),
     Subtitle(R.string.settings_subtitle, Icons.Outlined.Subtitles),
     Playback(R.string.settings_playback, Icons.Outlined.PlayCircle),
+    Diagnostics(R.string.settings_diagnostics, Icons.Outlined.BugReport),
     About(R.string.settings_about, Icons.Outlined.Info)
 }
 
@@ -84,6 +87,7 @@ fun SettingsScreen() {
             SettingsPageEntry.Motion -> MotionSettingsPage(onBack = { currentPage = null })
             SettingsPageEntry.Subtitle -> SubtitleSettingsPage(onBack = { currentPage = null })
             SettingsPageEntry.Playback -> PlaybackSettingsPage(onBack = { currentPage = null })
+            SettingsPageEntry.Diagnostics -> DiagnosticsPage(onBack = { currentPage = null })
             SettingsPageEntry.About -> AboutPage(onBack = { currentPage = null })
             null -> Unit
         }

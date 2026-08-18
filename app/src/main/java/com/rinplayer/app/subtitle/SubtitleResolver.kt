@@ -43,10 +43,12 @@ class SubtitleResolver(private val context: Context) {
      */
     suspend fun loadSubtitle(uri: Uri): SubtitleContent = withContext(Dispatchers.IO) {
         val fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "unknown"
-        val format = SubtitleFormats.fromFileName(fileName)
+        val extFormat = SubtitleFormats.fromFileName(fileName)
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: throw SubtitleParserException("Cannot read subtitle file: $fileName")
         val text = TextEncodingDetector.decode(bytes)
+        // 按内容嗅探格式，避免 .txt 内含 LRC/VTT 时间戳时被当纯文本
+        val format = SubtitleContentDetector.detect(text, extFormat)
         val parser = SubtitleParserFactory.forFormat(format)
             ?: throw SubtitleParserException("Unsupported subtitle format: $fileName")
         parser.parse(text)
