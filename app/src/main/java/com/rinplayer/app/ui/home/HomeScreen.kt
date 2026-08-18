@@ -162,7 +162,7 @@ fun HomeScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(bottom = 96.dp, start = 16.dp, end = 16.dp)
         ) {
             item { Spacer(Modifier.height(8.dp)) }

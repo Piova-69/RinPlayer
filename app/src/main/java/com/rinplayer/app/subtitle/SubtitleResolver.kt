@@ -45,10 +45,10 @@ class SubtitleResolver(private val context: Context) {
         val fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "unknown"
         val format = SubtitleFormats.fromFileName(fileName)
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: throw SubtitleParserException("无法读取字幕文件: $fileName")
+            ?: throw SubtitleParserException("Cannot read subtitle file: $fileName")
         val text = TextEncodingDetector.decode(bytes)
         val parser = SubtitleParserFactory.forFormat(format)
-            ?: throw SubtitleParserException("不支持的字幕格式: $fileName")
+            ?: throw SubtitleParserException("Unsupported subtitle format: $fileName")
         parser.parse(text)
     }
 

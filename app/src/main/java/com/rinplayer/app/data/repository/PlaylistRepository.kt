@@ -24,7 +24,8 @@ class PlaylistRepository(private val context: Context) {
     fun observePlaylists(): Flow<List<PlaylistEntity>> = playlistDao.observeAll()
 
     suspend fun createPlaylist(name: String): Long = withContext(Dispatchers.IO) {
-        val safeName = name.ifBlank { "播放列表" }
+        val defaultName = com.rinplayer.app.AppContainer.context.getString(com.rinplayer.app.R.string.default_playlist_name)
+        val safeName = name.ifBlank { defaultName }
         val base = safeName
         var finalName = base
         var counter = 2

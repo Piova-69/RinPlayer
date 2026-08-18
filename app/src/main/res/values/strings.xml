@@ -165,4 +165,15 @@
     <string name="sleep_timer_finish_current">播完当前曲目停止</string>
     <string name="sleep_timer_finish_playlist">播完整个队列停止</string>
     <string name="sleep_timer_cancel">取消定时</string>
+
+    <!-- 通用值 -->
+    <string name="default_playlist_name">播放列表</string>
+    <string name="default_position_top">顶部</string>
+    <string name="default_position_center">全屏居中</string>
+    <string name="default_position_bottom">底部</string>
+    <string name="default_repeat_off_label">列表循环</string>
+    <string name="default_repeat_all_label">全部循环</string>
+    <string name="default_repeat_one_label">单曲循环</string>
+    <string name="subtitle_read_error">无法读取字幕文件</string>
+    <string name="subtitle_unsupported_format">不支持的字幕格式</string>
 </resources>

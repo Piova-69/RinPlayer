@@ -56,7 +56,7 @@ class FolderRepository(private val context: Context) {
     /** 授权一个文件夹：持久化权限 + 入库。 */
     suspend fun grantFolder(uri: Uri): FolderEntity? = withContext(Dispatchers.IO) {
         if (uri == Uri.EMPTY) return@withContext null
-        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         runCatching {
             context.contentResolver.takePersistableUriPermission(uri, flags)
         }
@@ -72,7 +72,7 @@ class FolderRepository(private val context: Context) {
         runCatching {
             context.contentResolver.releasePersistableUriPermission(
                 Uri.parse(folder.rootUri),
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
         }
         audioFileDao.deleteByFolder(folder.id)

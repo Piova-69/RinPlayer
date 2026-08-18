@@ -285,8 +285,9 @@ fun SubtitleSettingsPage(onBack: () -> Unit) {
     }
 }
 
+@Composable
 private fun positionLabel(position: String): String = when (position) {
-    "top" -> "顶部"
-    "center" -> "全屏居中"
-    else -> "底部"
+    "top" -> stringResource(R.string.default_position_top)
+    "center" -> stringResource(R.string.default_position_center)
+    else -> stringResource(R.string.default_position_bottom)
 }

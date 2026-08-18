@@ -62,7 +62,7 @@ fun SettingsScreen() {
             topBar = { TopAppBar(title = { Text(stringResource(R.string.settings_title)) }) }
         ) { padding ->
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(vertical = 8.dp)
             ) {
                 SettingsPageEntry.entries.forEach { entry ->

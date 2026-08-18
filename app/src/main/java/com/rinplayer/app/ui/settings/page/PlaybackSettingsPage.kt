@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun PlaybackSettingsPage(onBack: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val settings = AppContainer.settingsRepository
 
@@ -50,7 +51,7 @@ fun PlaybackSettingsPage(onBack: () -> Unit) {
             )
             SettingRow(
                 title = stringResource(R.string.setting_default_repeat),
-                subtitle = repeatLabel(repeatMode),
+                subtitle = repeatLabel(context, repeatMode),
                 onClick = { showRepeatDialog = true }
             )
             SettingSlider(
@@ -136,8 +137,9 @@ fun PlaybackSettingsPage(onBack: () -> Unit) {
     }
 }
 
-private fun repeatLabel(mode: String): String = when (mode) {
-    "repeat_off" -> "列表循环"
-    "repeat_one" -> "单曲循环"
-    else -> "全部循环"
+@Composable
+private fun repeatLabel(context: android.content.Context, mode: String): String = when (mode) {
+    "repeat_off" -> context.getString(R.string.default_repeat_off_label)
+    "repeat_one" -> context.getString(R.string.default_repeat_one_label)
+    else -> context.getString(R.string.default_repeat_all_label)
 }
