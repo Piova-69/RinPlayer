@@ -42,13 +42,14 @@ fun SubtitleView(
     textColor: Color = Color.White,
     bgAlpha: Float = 0f,
     position: String = "bottom",
+    emptyText: String = "暂无字幕",
     modifier: Modifier = Modifier,
     onLineClick: ((SubtitleLine) -> Unit)? = null
 ) {
     if (lines.isEmpty()) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Text(
-                text = stringResource(com.rinplayer.app.R.string.player_no_subtitle),
+                text = emptyText,
                 style = MaterialTheme.typography.bodyMedium,
                 color = textColor.copy(alpha = 0.6f)
             )
@@ -125,6 +126,7 @@ fun SubtitleContainer(
     fontSizeScale: Float = 1f,
     textColor: Color = Color.White,
     bgAlpha: Float = 0f,
+    emptyText: String = "暂无字幕",
     modifier: Modifier = Modifier,
     onLineClick: ((SubtitleLine) -> Unit)? = null
 ) {
@@ -136,6 +138,7 @@ fun SubtitleContainer(
         textColor = textColor,
         bgAlpha = bgAlpha,
         position = position,
+        emptyText = emptyText,
         modifier = modifier,
         onLineClick = onLineClick
     )

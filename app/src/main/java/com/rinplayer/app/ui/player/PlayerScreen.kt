@@ -284,6 +284,7 @@ fun PlayerScreen(
                     fontSizeScale = subtitleFontScale,
                     textColor = MaterialTheme.colorScheme.onBackground,
                     bgAlpha = subtitleBgAlpha,
+                    emptyText = subtitleState.error ?: stringResource(R.string.player_no_subtitle),
                     modifier = Modifier.fillMaxSize()
                 )
             }

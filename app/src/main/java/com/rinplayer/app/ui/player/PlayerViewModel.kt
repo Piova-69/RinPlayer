@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rinplayer.app.AppContainer
 import com.rinplayer.app.core.player.PlayerManager
+import com.rinplayer.app.util.DiagLog
 import com.rinplayer.app.subtitle.SubtitleContent
 import com.rinplayer.app.subtitle.SubtitleLoadResult
 import com.rinplayer.app.subtitle.SubtitleResolver
@@ -71,11 +72,14 @@ class PlayerViewModel : ViewModel() {
     }
 
     private fun loadUri(uri: Uri, fileName: String? = null) {
+        DiagLog.d("Subtitle", "loadUri uri=$uri fileName=$fileName")
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
+            try {
                 val result = resolver.loadSelected(uri).toLoadResult()
+                DiagLog.d("Subtitle", "loadSelected ok: ${result.javaClass.simpleName}")
                 when (result) {
                     is SubtitleLoadResult.Ready -> {
+                        DiagLog.d("Subtitle", "Ready lines=${result.lines.size}")
                         _subtitleState.value = SubtitleUiState(
                             loading = false,
                             lines = result.lines,
@@ -83,6 +87,7 @@ class PlayerViewModel : ViewModel() {
                         )
                     }
                     is SubtitleLoadResult.PendingDuration -> {
+                        DiagLog.d("Subtitle", "PendingDuration rawLines=${result.rawLines.size}")
                         _subtitleState.value = SubtitleUiState(
                             loading = false,
                             pendingTxtLines = result.rawLines,
@@ -90,10 +95,11 @@ class PlayerViewModel : ViewModel() {
                         )
                     }
                 }
-            }.onFailure {
+            } catch (e: Exception) {
+                DiagLog.e("Subtitle", "loadSelected failed: ${e.message}", e)
                 _subtitleState.value = SubtitleUiState(
                     loading = false,
-                    error = it.message
+                    error = e.message
                 )
             }
         }
