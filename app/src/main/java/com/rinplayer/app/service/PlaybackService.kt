@@ -1,31 +1,46 @@
 package com.rinplayer.app.service
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.exoplayer.ExoPlayer
+import android.content.pm.ServiceInfo
+import android.os.Build
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.rinplayer.app.R
 import com.rinplayer.app.core.player.BecomingNoisyReceiver
 import com.rinplayer.app.core.player.PlayerManager
 import com.rinplayer.app.util.DiagLog
 
 /**
  * 后台播放服务（Media3 MediaSessionService）。
- * 通知栏与锁屏控件由 Media3 默认 MediaNotification.Provider 生成。
  *
- * 注意：PlayerManager 单例与 UI 同进程共享 player 引用，因此服务销毁时
- * 不主动 release player（进程结束时系统自动回收），避免 UI/协程访问已释放
- * player 导致 IllegalStateException 崩溃。
+ * 关键：Android 8+ 要求 `startForegroundService` 启动的服务必须在 5 秒内调用
+ * `startForeground()`，否则抛 `ForegroundServiceDidNotStartInTimeException`（即此前
+ * 的长播闪退根因）。Media3 会自动管理前台，但为绝对可靠，我们在 onCreate 里
+ * 立即 startForeground 一个占位通知，Media3 随后会用真实媒体通知覆盖它。
  */
 class PlaybackService : MediaSessionService() {
 
+    companion object {
+        private const val CHANNEL_ID = "rinplayer_playback"
+        private const val NOTIFICATION_ID = 1
+    }
+
     private var mediaSession: MediaSession? = null
     private var noisyReceiver: BecomingNoisyReceiver? = null
+    private var foregroundStarted = false
 
     override fun onCreate() {
         DiagLog.d("Service", "onCreate")
         super.onCreate()
+
+        createChannel()
+        // 立即进入前台，满足 startForegroundService 的 5 秒约束
+        startForegroundIfNeeded()
 
         // 若服务被系统多次重建，先释放旧的 session（其 player 由 PlayerManager 持有，不重复创建）
         mediaSession?.let { old ->
@@ -37,18 +52,16 @@ class PlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(
-                android.app.PendingIntent.getActivity(
+                PendingIntent.getActivity(
                     this,
                     0,
                     Intent(this, com.rinplayer.app.MainActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
                     },
-                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             )
             .build()
-
-        // 音频焦点与耳机插拔由 ExoPlayer 内部处理（handleAudioFocus=true / handleAudioBecomingNoisy=true）
 
         if (noisyReceiver == null) {
             val noisy = BecomingNoisyReceiver(this) {
@@ -57,6 +70,53 @@ class PlaybackService : MediaSessionService() {
             noisy.register()
             noisyReceiver = noisy
         }
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.app_name),
+                NotificationManager.IMPORTANCE_LOW
+            )
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun startForegroundIfNeeded() {
+        if (foregroundStarted) return
+        foregroundStarted = true
+        val notification = buildPlaceholderNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        DiagLog.d("Service", "startForeground called (placeholder)")
+    }
+
+    private fun buildPlaceholderNotification(): Notification {
+        val contentIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, com.rinplayer.app.MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return Notification.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(getString(R.string.player_now_playing))
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentIntent(contentIntent)
+            .setOngoing(true)
+            .build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -68,8 +128,6 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         DiagLog.d("Service", "onDestroy")
-        // 不 release player：PlayerManager 单例与 UI 共享该引用，且同进程。
-        // 进程结束时 ExoPlayer 资源由系统自动回收。
         noisyReceiver?.unregister()
         mediaSession?.release()
         mediaSession = null

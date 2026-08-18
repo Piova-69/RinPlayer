@@ -25,6 +25,23 @@ data class AudioMetadata(
 object MediaMetadataHelper {
 
     private const val COVER_CACHE_SIZE = 32
+    private const val MAX_COVER_SIZE = 512
+
+    /** 采样解码，限制最大边长，防止超大封面 OOM。 */
+    private fun decodeSampled(data: ByteArray, maxSize: Int): android.graphics.Bitmap? {
+        return try {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= maxSize || bounds.outHeight / (sample * 2) >= maxSize) {
+                sample *= 2
+            }
+            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, opts)
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private val coverCache = object : LruCache<String, android.graphics.Bitmap>(COVER_CACHE_SIZE) {
         override fun entryRemoved(evicted: Boolean, key: String, oldValue: android.graphics.Bitmap, newValue: android.graphics.Bitmap?) {
@@ -43,7 +60,7 @@ object MediaMetadataHelper {
         return try {
             retriever.setDataSource(filePath)
             val data = retriever.embeddedPicture ?: return null
-            val bitmap = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size) ?: return null
+            val bitmap = decodeSampled(data, MAX_COVER_SIZE) ?: return null
             coverCache.put(filePath, bitmap)
             bitmap
         } catch (_: Exception) {
@@ -53,7 +70,7 @@ object MediaMetadataHelper {
         }
     }
 
-    /** 从 content URI 读取封面（无需路径）。结果按 URI 缓存。 */
+    /** 从 content URI 读取封面（无需路径）。结果按 URI 缓存，解码尺寸受限以防 OOM。 */
     fun extractCoverFromUri(context: Context, uri: Uri): android.graphics.Bitmap? {
         val key = uri.toString()
         coverCache.get(key)?.let { return it }
@@ -61,7 +78,8 @@ object MediaMetadataHelper {
         return try {
             retriever.setDataSource(context, uri)
             val data = retriever.embeddedPicture ?: return null
-            val bitmap = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size) ?: return null
+            val bitmap = decodeSampled(data, MAX_COVER_SIZE)
+                ?: return null
             coverCache.put(key, bitmap)
             bitmap
         } catch (_: Exception) {

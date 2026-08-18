@@ -1,0 +1,47 @@
+08-18 17:39:08.674 [D] [App] onCreate start
+08-18 17:39:08.676 [D] [App] onCreate done
+08-18 17:39:19.321 [D] [Player] playQueue size=6 start=0 playerReady=xb.l0@8cc8f9a
+08-18 17:39:19.323 [D] [Service] onCreate
+08-18 17:39:19.323 [D] [Player] getOrCreatePlayer creating new ExoPlayer
+08-18 17:39:19.327 [D] [Player] attachPlayer player=212213415
+08-18 17:39:19.329 [D] [Player] onMediaItemTransition reason=3 idx=0
+08-18 17:39:19.329 [D] [Player] state=BUFFERING
+08-18 17:39:19.429 [D] [Player] state=READY pos=0 dur=1071240
+08-18 17:39:19.429 [D] [Player] isPlaying=true
+08-18 17:39:19.632 [D] [Player] state=BUFFERING
+08-18 17:39:19.633 [D] [Player] isPlaying=false
+08-18 17:39:19.677 [D] [Player] state=READY pos=246171 dur=1071240
+08-18 17:39:19.677 [D] [Player] isPlaying=true
+08-18 17:39:28.184 [D] [Player] state=BUFFERING
+08-18 17:39:28.185 [D] [Player] isPlaying=false
+08-18 17:39:28.216 [D] [Player] state=READY pos=392455 dur=1071240
+08-18 17:39:28.216 [D] [Player] isPlaying=true
+08-18 17:39:33.905 [D] [Player] playQueue size=7 start=0 playerReady=xb.l0@8cc8f9a
+08-18 17:39:33.913 [D] [Player] onMediaItemTransition reason=3 idx=0
+08-18 17:39:33.915 [D] [Player] state=BUFFERING
+08-18 17:39:33.917 [D] [Player] isPlaying=false
+08-18 17:39:33.981 [D] [Player] state=READY pos=0 dur=1673516
+08-18 17:39:33.982 [D] [Player] isPlaying=true
+08-18 17:39:34.225 [D] [Player] state=BUFFERING
+08-18 17:39:34.226 [D] [Player] isPlaying=false
+08-18 17:39:34.286 [D] [Player] state=READY pos=49418 dur=1673516
+08-18 17:39:34.287 [D] [Player] isPlaying=true
+08-18 17:39:49.388 [D] [Service] onDestroy
+08-18 17:39:50.497 [D] [App] onCreate start
+08-18 17:39:50.498 [D] [App] onCreate done
+08-18 17:39:56.133 [D] [Player] playQueue size=7 start=0 playerReady=xb.l0@64b4014
+08-18 17:39:56.151 [D] [Service] onCreate
+08-18 17:39:56.151 [D] [Player] getOrCreatePlayer creating new ExoPlayer
+08-18 17:39:56.157 [D] [Player] attachPlayer player=172524295
+08-18 17:39:56.158 [D] [Player] onMediaItemTransition reason=3 idx=0
+08-18 17:39:56.159 [D] [Player] state=BUFFERING
+08-18 17:39:56.242 [D] [Player] state=READY pos=0 dur=1673516
+08-18 17:39:56.243 [D] [Player] isPlaying=true
+08-18 17:39:56.461 [D] [Player] state=BUFFERING
+08-18 17:39:56.461 [D] [Player] isPlaying=false
+08-18 17:39:56.640 [D] [Player] state=READY pos=64201 dur=1673516
+08-18 17:39:56.641 [D] [Player] isPlaying=true
+08-18 17:40:09.050 [D] [Player] isPlaying=false
+08-18 17:40:26.141 [D] [Service] onDestroy
+08-18 17:40:29.815 [D] [App] onCreate start
+08-18 17:40:29.816 [D] [App] onCreate done
