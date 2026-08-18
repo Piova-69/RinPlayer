@@ -7,10 +7,15 @@ import androidx.room.Query
 import com.rinplayer.app.data.db.entity.AudioFileEntity
 import kotlinx.coroutines.flow.Flow
 
+data class FolderCountRow(val folderId: Long, val count: Int)
+
 @Dao
 interface AudioFileDao {
     @Query("SELECT * FROM audio_files WHERE folderId = :folderId ORDER BY fileName COLLATE NOCASE")
     fun observeByFolder(folderId: Long): Flow<List<AudioFileEntity>>
+
+    @Query("SELECT folderId, COUNT(*) AS count FROM audio_files GROUP BY folderId")
+    fun observeAllCounts(): Flow<List<FolderCountRow>>
 
     @Query("SELECT * FROM audio_files WHERE folderId = :folderId ORDER BY fileName COLLATE NOCASE")
     suspend fun getByFolder(folderId: Long): List<AudioFileEntity>

@@ -1,10 +1,9 @@
 package com.rinplayer.app.ui.player
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +16,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -43,6 +41,7 @@ fun SubtitleView(
     fontSizeScale: Float = 1f,
     textColor: Color = Color.White,
     bgAlpha: Float = 0f,
+    position: String = "bottom",
     modifier: Modifier = Modifier,
     onLineClick: ((SubtitleLine) -> Unit)? = null
 ) {
@@ -61,17 +60,23 @@ fun SubtitleView(
     val currentIndex = remember(lines, positionMs, offsetMs) {
         SubtitleIndex.findCurrentIndex(lines, positionMs, offsetMs)
     }
-    val isUserScrolling by remember {
-        derivedStateOf { listState.isScrollInProgress }
-    }
 
-    LaunchedEffect(currentIndex, isUserScrolling) {
-        if (currentIndex in lines.indices && !isUserScrolling) {
-            listState.animateScrollToItem(currentIndex.coerceAtLeast(0))
+    // 自动滚动到当前句。根据 position 调整顶部内边距，使当前句显示在指定区域。
+    BoxWithConstraints(modifier = modifier) {
+        val containerHeight = maxHeight
+        val topPad = when (position) {
+            "top" -> containerHeight * 0.08f
+            "center" -> containerHeight * 0.5f
+            else -> containerHeight * 0.68f // bottom
         }
-    }
+        val bottomPad = (containerHeight - topPad).coerceAtLeast(containerHeight * 0.1f)
 
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        LaunchedEffect(currentIndex) {
+            if (currentIndex in lines.indices && !listState.isScrollInProgress) {
+                listState.animateScrollToItem(currentIndex.coerceAtLeast(0))
+            }
+        }
+
         val background = if (bgAlpha > 0f) {
             Color.Black.copy(alpha = bgAlpha.coerceIn(0f, 1f))
         } else Color.Transparent
@@ -81,17 +86,12 @@ fun SubtitleView(
                 .fillMaxSize()
                 .background(background, RoundedCornerShape(12.dp))
                 .padding(horizontal = 20.dp),
-            contentPadding = PaddingValues(vertical = 120.dp),
+            contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             itemsIndexed(lines) { index, line ->
                 val isActive = index == currentIndex
                 val distance = abs(index - currentIndex)
-                val scale by animateFloatAsState(
-                    targetValue = if (isActive) 1.15f else 0.92f,
-                    animationSpec = spring(stiffness = 200f),
-                    label = "subtitle_scale"
-                )
                 val alpha by animateFloatAsState(
                     targetValue = when {
                         isActive -> 1f
@@ -100,21 +100,17 @@ fun SubtitleView(
                     },
                     label = "subtitle_alpha"
                 )
-                Column(
+                Text(
+                    text = line.text,
+                    color = if (isActive) textColor else textColor.copy(alpha = alpha),
+                    fontSize = (18 * fontSizeScale).sp,
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    lineHeight = (26 * fontSizeScale).sp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = line.text,
-                        color = if (isActive) textColor else textColor.copy(alpha = alpha),
-                        fontSize = (18 * fontSizeScale).sp,
-                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                        lineHeight = (26 * fontSizeScale).sp
-                    )
-                }
+                        .padding(vertical = 6.dp)
+                )
             }
         }
     }
@@ -132,21 +128,15 @@ fun SubtitleContainer(
     modifier: Modifier = Modifier,
     onLineClick: ((SubtitleLine) -> Unit)? = null
 ) {
-    val content: @Composable (Modifier) -> Unit = { m ->
-        SubtitleView(
-            lines = lines,
-            positionMs = positionMs,
-            offsetMs = offsetMs,
-            fontSizeScale = fontSizeScale,
-            textColor = textColor,
-            bgAlpha = bgAlpha,
-            modifier = m,
-            onLineClick = onLineClick
-        )
-    }
-    when (position) {
-        "top" -> Box(modifier.fillMaxWidth()) { content(Modifier.fillMaxWidth().fillMaxSize()) }
-        "center" -> Box(modifier, contentAlignment = Alignment.Center) { content(Modifier.fillMaxWidth()) }
-        else -> Box(modifier, contentAlignment = Alignment.BottomCenter) { content(Modifier.fillMaxWidth()) }
-    }
+    SubtitleView(
+        lines = lines,
+        positionMs = positionMs,
+        offsetMs = offsetMs,
+        fontSizeScale = fontSizeScale,
+        textColor = textColor,
+        bgAlpha = bgAlpha,
+        position = position,
+        modifier = modifier,
+        onLineClick = onLineClick
+    )
 }

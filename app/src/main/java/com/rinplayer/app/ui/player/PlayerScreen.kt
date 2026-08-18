@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
@@ -115,6 +116,13 @@ fun PlayerScreen(
         }
     }
 
+    // TXT 字幕：音频时长就绪后回填时间戳
+    LaunchedEffect(duration) {
+        if (duration > 0L) {
+            viewModel.assignTxtTimestampsIfNeeded(duration)
+        }
+    }
+
     // 封面
     var coverBitmap by remember(song?.uri) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(song?.uri) {
@@ -126,6 +134,8 @@ fun PlayerScreen(
 
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showAddSubtitleDialog by remember { mutableStateOf(false) }
+    var songToAdd by remember { mutableStateOf<com.rinplayer.app.domain.model.AudioFile?>(null) }
+    var showTopMenu by remember { mutableStateOf(false) }
 
     val subtitlePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -185,6 +195,30 @@ fun PlayerScreen(
                     tint = if (isFavorite.value) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                 )
             }
+            Box {
+                IconButton(onClick = { showTopMenu = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.player_more_options))
+                }
+                DropdownMenu(
+                    expanded = showTopMenu,
+                    onDismissRequest = { showTopMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.player_add_subtitle)) },
+                        onClick = {
+                            showTopMenu = false
+                            showAddSubtitleDialog = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.list_add_to_playlist)) },
+                        onClick = {
+                            showTopMenu = false
+                            songToAdd = song
+                        }
+                    )
+                }
+            }
         }
 
         // 封面 + 标题 + 艺术家（上）
@@ -233,13 +267,13 @@ fun PlayerScreen(
             )
         }
 
-        Spacer(Modifier.weight(0.5f))
+        Spacer(Modifier.weight(0.2f))
 
-        // 字幕区（中）
+        // 字幕区（中，占据主要空间）
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(3f)
+                .weight(1f)
         ) {
             if (subtitleEnabled) {
                 SubtitleContainer(
@@ -255,7 +289,7 @@ fun PlayerScreen(
             }
         }
 
-        Spacer(Modifier.weight(0.5f))
+        Spacer(Modifier.weight(0.2f))
 
         // 进度条 + 时间（下）
         Column(
@@ -332,7 +366,7 @@ fun PlayerScreen(
                 }
             }
 
-            // 第二行控制：循环 + 快进快退
+            // 第二行控制：循环 + 快进快退 + 加入播放列表
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -353,21 +387,21 @@ fun PlayerScreen(
                 IconButton(onClick = { PlayerManager.seekForward(seekStep) }) {
                     Icon(Icons.Outlined.FastForward, contentDescription = stringResource(R.string.player_seek_forward, seekStep))
                 }
-                IconButton(onClick = { showAddSubtitleDialog = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.player_add_subtitle))
+                IconButton(onClick = { songToAdd = song }) {
+                    Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = stringResource(R.string.list_add_to_playlist))
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-
-            // 手动添加字幕
-            TextButton(
-                onClick = { showAddSubtitleDialog = true },
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            ) {
-                Text(stringResource(R.string.player_add_subtitle))
-            }
+            Spacer(Modifier.height(12.dp))
         }
+    }
+
+    // 加入播放列表
+    songToAdd?.let { s ->
+        com.rinplayer.app.ui.components.AddToPlaylistDialog(
+            song = s,
+            onDismiss = { songToAdd = null }
+        )
     }
 
     // 倍速菜单
@@ -402,7 +436,8 @@ fun PlayerScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showAddSubtitleDialog = false
-                    subtitlePicker.launch(arrayOf("text/*", "application/x-subrip"))
+                    // 使用 "*/*" 让 .lrc/.vtt/.txt 等所有文件可选（这些格式常无标准 MIME）
+                    subtitlePicker.launch(arrayOf("*/*"))
                 }) {
                     Text(stringResource(R.string.action_confirm))
                 }

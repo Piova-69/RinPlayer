@@ -3,12 +3,11 @@ package com.rinplayer.app.data.repository
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
-import androidx.core.content.ContextCompat
 import com.rinplayer.app.data.db.RinDatabase
 import com.rinplayer.app.data.db.entity.AudioFileEntity
 import com.rinplayer.app.data.db.entity.FolderEntity
+import com.rinplayer.app.data.db.dao.FolderCountRow
 import com.rinplayer.app.domain.model.AudioFile
 import com.rinplayer.app.domain.model.Folder
 import com.rinplayer.app.util.AudioFormats
@@ -17,9 +16,9 @@ import com.rinplayer.app.util.MediaMetadataHelper
 import com.rinplayer.app.util.SafScanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import java.io.File
 
 class FolderRepository(private val context: Context) {
 
@@ -28,14 +27,15 @@ class FolderRepository(private val context: Context) {
     private val audioFileDao = db.audioFileDao()
 
     fun observeFolders(): Flow<List<Folder>> =
-        folderDao.observeAll().map { list ->
-            list.map { folder ->
+        combine(folderDao.observeAll(), audioFileDao.observeAllCounts()) { folders, counts ->
+            val countMap = counts.associate { it.folderId to it.count }
+            folders.map { folder ->
                 Folder(
                     id = folder.id,
                     rootUri = folder.rootUri,
                     displayName = folder.displayName,
                     grantedAt = folder.grantedAt,
-                    audioCount = audioFileDao.countByFolder(folder.id)
+                    audioCount = countMap[folder.id] ?: 0
                 )
             }
         }
@@ -127,7 +127,6 @@ class FolderRepository(private val context: Context) {
 
     suspend fun observeFolderAudio(folderId: Long): Flow<List<AudioFile>> =
         audioFileDao.observeByFolder(folderId).map { list -> list.map { AudioFile.fromEntity(it) } }
-
     suspend fun getFolderAudio(folderId: Long): List<AudioFile> =
         audioFileDao.getByFolder(folderId).map { AudioFile.fromEntity(it) }
 

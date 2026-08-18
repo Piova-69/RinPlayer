@@ -184,7 +184,15 @@ fun HomeScreen(
                     onResume = {
                         val cs = continueSong
                         if (cs != null) {
-                            PlaybackLauncher.play(context, listOf(cs), 0)
+                            scope.launch {
+                                // 从所在文件夹恢复完整队列，保证切歌可用
+                                val folderQueue = withContext(Dispatchers.IO) {
+                                    AppContainer.folderRepository.getFolderAudio(cs.folderId)
+                                }
+                                val queue = folderQueue.ifEmpty { listOf(cs) }
+                                val idx = queue.indexOfFirst { it.uri == cs.uri }.coerceAtLeast(0)
+                                PlaybackLauncher.play(context, queue, idx)
+                            }
                             onResumePlayback()
                         }
                     }

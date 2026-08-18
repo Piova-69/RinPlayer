@@ -88,7 +88,30 @@ object PlayerManager {
         settingsRepository = SettingsRepository(context)
     }
 
+    /**
+     * 返回（必要时创建）ExoPlayer。供 PlaybackService 使用，保证服务多次重建时
+     * 不重复创建 player，避免与 UI 共享的引用被覆盖导致崩溃。
+     */
+    fun getOrCreatePlayer(context: Context): ExoPlayer {
+        val existing = player
+        if (existing != null) return existing
+        val newPlayer = ExoPlayer.Builder(context)
+            .setAudioAttributes(
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                /* handleAudioFocus = */ false
+            )
+            .setHandleAudioBecomingNoisy(false)
+            .build()
+        attachPlayer(newPlayer)
+        return newPlayer
+    }
+
     fun attachPlayer(exoPlayer: ExoPlayer) {
+        if (player === exoPlayer) return
+        player?.removeListener(playerListener)
         player = exoPlayer
         exoPlayer.addListener(playerListener)
         _playerReady.value = true
@@ -202,21 +225,48 @@ object PlayerManager {
 
     fun next() {
         val exo = player ?: return
+        val queue = _queue.value
+        if (queue.isEmpty()) return
+        val currentIdx = _currentIndex.value
         if (_shuffleEnabled.value) {
-            val idx = randomNextIndex(exo.currentMediaItemIndex)
-            if (idx >= 0) exo.seekTo(idx, 0L)
-        } else {
-            exo.seekToNextMediaItem()
+            val idx = randomNextIndex(currentIdx)
+            if (idx >= 0) {
+                exo.seekTo(idx, 0L)
+                exo.play()
+            }
+            return
         }
+        var target = currentIdx + 1
+        if (target >= queue.size) {
+            // 到队尾：按重复模式处理
+            when (_repeatMode.value) {
+                RepeatMode.ONE, RepeatMode.ALL -> target = 0
+                RepeatMode.OFF -> return
+            }
+        }
+        exo.seekTo(target, 0L)
+        exo.play()
     }
 
     fun previous() {
         val exo = player ?: return
+        val queue = _queue.value
+        if (queue.isEmpty()) return
+        val currentIdx = _currentIndex.value
+        // 播放超过 3 秒则回到开头，否则切上一首
         if (exo.currentPosition > 3000L) {
             exo.seekTo(0L)
-        } else {
-            exo.seekToPreviousMediaItem()
+            return
         }
+        var target = currentIdx - 1
+        if (target < 0) {
+            when (_repeatMode.value) {
+                RepeatMode.ONE, RepeatMode.ALL -> target = queue.lastIndex
+                RepeatMode.OFF -> return
+            }
+        }
+        exo.seekTo(target, 0L)
+        exo.play()
     }
 
     fun seekTo(positionMs: Long) {
@@ -341,9 +391,13 @@ object PlayerManager {
         stopPositionPolling()
         positionPollJob = scope.launch {
             while (true) {
-                val exo = player ?: break
-                _positionMs.value = exo.currentPosition
-                _durationMs.value = exo.duration
+                try {
+                    val exo = player ?: break
+                    _positionMs.value = exo.currentPosition
+                    _durationMs.value = exo.duration
+                } catch (_: Exception) {
+                    break
+                }
                 delay(500)
             }
         }
@@ -359,22 +413,27 @@ object PlayerManager {
         stopSkipWatch()
         val settings = settingsRepository ?: return
         skipWatchJob = scope.launch {
+            // 读取一次片头/片尾设置（避免每次循环读取 DataStore）
+            val skipIntroMs = try { settings.skipIntroMsFlow.first() } catch (_: Exception) { 0L }
+            val skipOutroMs = try { settings.skipOutroMsFlow.first() } catch (_: Exception) { 0L }
             while (true) {
                 delay(1000)
-                val exo = player ?: continue
-                if (!exo.isPlaying) continue
-                val skipIntroMs = settings.skipIntroMsFlow.first()
-                val skipOutroMs = settings.skipOutroMsFlow.first()
-                val duration = exo.duration
-                if (duration <= 0) continue
-                val pos = exo.currentPosition
-                if (skipIntroMs > 0 && pos < skipIntroMs && pos > 0) {
-                    exo.seekTo(skipIntroMs)
-                    continue
-                }
-                if (skipOutroMs > 0 && pos >= duration - skipOutroMs) {
-                    next()
-                    continue
+                try {
+                    val exo = player ?: continue
+                    if (!exo.isPlaying) continue
+                    val duration = exo.duration
+                    if (duration <= 0) continue
+                    val pos = exo.currentPosition
+                    if (skipIntroMs > 0 && pos < skipIntroMs && pos > 0) {
+                        exo.seekTo(skipIntroMs)
+                        continue
+                    }
+                    if (skipOutroMs > 0 && pos >= duration - skipOutroMs) {
+                        next()
+                        continue
+                    }
+                } catch (_: Exception) {
+                    // 忽略偶发异常，避免协程崩溃
                 }
             }
         }
@@ -400,7 +459,10 @@ object PlayerManager {
         val pos = player?.currentPosition ?: return
         if (pos <= 0L) return
         scope.launch(Dispatchers.IO) {
-            positionRepository?.savePosition(song.uri, pos)
+            try {
+                positionRepository?.savePosition(song.uri, pos)
+            } catch (_: Exception) {
+            }
         }
     }
 

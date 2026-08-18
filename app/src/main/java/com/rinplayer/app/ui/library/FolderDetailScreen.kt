@@ -7,6 +7,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -47,6 +49,7 @@ fun FolderDetailScreen(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var songs by remember { mutableStateOf<List<AudioFile>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var songToAdd by remember { mutableStateOf<AudioFile?>(null) }
 
     LaunchedEffect(folderId) {
         loading = true
@@ -83,7 +86,7 @@ fun FolderDetailScreen(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(bottom = 96.dp)
             ) {
                 items(songs, key = { it.uri }) { song ->
@@ -92,10 +95,25 @@ fun FolderDetailScreen(
                         onClick = {
                             PlaybackLauncher.play(context, songs, songs.indexOfFirst { it.uri == song.uri })
                             onOpenPlayer()
+                        },
+                        trailing = {
+                            IconButton(onClick = { songToAdd = song }) {
+                                Icon(
+                                    Icons.Outlined.PlaylistAdd,
+                                    contentDescription = stringResource(R.string.list_add_to_playlist)
+                                )
+                            }
                         }
                     )
                 }
             }
         }
+    }
+
+    songToAdd?.let { song ->
+        com.rinplayer.app.ui.components.AddToPlaylistDialog(
+            song = song,
+            onDismiss = { songToAdd = null }
+        )
     }
 }

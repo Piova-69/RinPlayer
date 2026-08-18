@@ -1,48 +1,39 @@
 package com.rinplayer.app.service
 
 import android.content.Intent
-import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.rinplayer.app.core.player.AudioFocusManager
 import com.rinplayer.app.core.player.BecomingNoisyReceiver
 import com.rinplayer.app.core.player.PlayerManager
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 
 /**
  * 后台播放服务（Media3 MediaSessionService）。
  * 通知栏与锁屏控件由 Media3 默认 MediaNotification.Provider 生成。
+ *
+ * 注意：PlayerManager 单例与 UI 同进程共享 player 引用，因此服务销毁时
+ * 不主动 release player（进程结束时系统自动回收），避免 UI/协程访问已释放
+ * player 导致 IllegalStateException 崩溃。
  */
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var audioFocusManager: AudioFocusManager? = null
     private var noisyReceiver: BecomingNoisyReceiver? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
         super.onCreate()
 
-        val player = ExoPlayer.Builder(this)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                /* handleAudioFocus = */ false
-            )
-            .setHandleAudioBecomingNoisy(false)
-            .build()
+        // 若服务被系统多次重建，先释放旧的 session（其 player 由 PlayerManager 持有，不重复创建）
+        mediaSession?.let { old ->
+            old.release()
+            mediaSession = null
+        }
 
-        PlayerManager.initialize(this)
-        PlayerManager.attachPlayer(player)
+        val player = PlayerManager.getOrCreatePlayer(this)
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(
@@ -57,18 +48,18 @@ class PlaybackService : MediaSessionService() {
             )
             .build()
 
-        // 音频焦点：ExoPlayer 不自动处理，由我们接管
-        val focusManager = AudioFocusManager(this)
-        audioFocusManager = focusManager
-        if (focusManager.requestFocus()) {
-            player.playWhenReady = true
+        // 音频焦点
+        if (audioFocusManager == null) {
+            audioFocusManager = AudioFocusManager(this).also { it.requestFocus() }
         }
 
-        val noisy = BecomingNoisyReceiver(this) {
-            PlayerManager.pause()
+        if (noisyReceiver == null) {
+            val noisy = BecomingNoisyReceiver(this) {
+                PlayerManager.pause()
+            }
+            noisy.register()
+            noisyReceiver = noisy
         }
-        noisy.register()
-        noisyReceiver = noisy
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -79,13 +70,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        PlayerManager.savePositionNow()
+        // 不 release player：PlayerManager 单例与 UI 共享该引用，且同进程。
+        // 进程结束时 ExoPlayer 资源由系统自动回收。
         audioFocusManager?.abandonFocus()
         noisyReceiver?.unregister()
-        mediaSession?.run {
-            player.release()
-            release()
-        }
+        mediaSession?.release()
         mediaSession = null
         super.onDestroy()
     }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -56,7 +57,9 @@ fun SubtitleSettingsPage(onBack: () -> Unit) {
     var showPositionDialog by remember { mutableStateOf(false) }
     var showTxtModeDialog by remember { mutableStateOf(false) }
     var showOffsetDialog by remember { mutableStateOf(false) }
-    var editingPattern by remember { mutableStateOf<String?>(null) }
+    // -1 表示新增，>=0 表示编辑对应索引
+    var editingIndex by remember { mutableStateOf(-1) }
+    var showPatternDialog by remember { mutableStateOf(false) }
     var patternInput by remember { mutableStateOf("") }
     var patternList by remember(patterns) { mutableStateOf(patterns.sorted()) }
 
@@ -145,7 +148,7 @@ fun SubtitleSettingsPage(onBack: () -> Unit) {
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 0.dp)
                 )
             }
-            items(patternList, key = { it }) { pattern ->
+            itemsIndexed(patternList) { index, pattern ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -159,7 +162,8 @@ fun SubtitleSettingsPage(onBack: () -> Unit) {
                     )
                     IconButton(onClick = {
                         patternInput = pattern
-                        editingPattern = pattern
+                        editingIndex = index
+                        showPatternDialog = true
                     }) {
                         Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.action_edit))
                     }
@@ -176,7 +180,8 @@ fun SubtitleSettingsPage(onBack: () -> Unit) {
                 TextButton(
                     onClick = {
                         patternInput = ""
-                        editingPattern = ""
+                        editingIndex = -1
+                        showPatternDialog = true
                     },
                     modifier = Modifier.padding(horizontal = 16.dp)
                 ) {
@@ -246,9 +251,9 @@ fun SubtitleSettingsPage(onBack: () -> Unit) {
         )
     }
 
-    if (editingPattern != null) {
+    if (showPatternDialog) {
         AlertDialog(
-            onDismissRequest = { editingPattern = null },
+            onDismissRequest = { showPatternDialog = false },
             title = { Text(stringResource(R.string.setting_subtitle_scan_patterns)) },
             text = {
                 OutlinedTextField(
@@ -258,12 +263,14 @@ fun SubtitleSettingsPage(onBack: () -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val current = editingPattern
+                    val idx = editingIndex
                     val trimmed = patternInput.trim()
                     if (trimmed.isNotEmpty() && trimmed.contains("{name}")) {
-                        val updated = if (current != null && current != trimmed) {
-                            patternList.map { if (it == current) trimmed else it }
+                        val updated = if (idx >= 0 && idx < patternList.size) {
+                            // 编辑：替换对应位置
+                            patternList.toMutableList().apply { this[idx] = trimmed }
                         } else if (trimmed !in patternList) {
+                            // 新增
                             patternList + trimmed
                         } else {
                             patternList
@@ -271,13 +278,13 @@ fun SubtitleSettingsPage(onBack: () -> Unit) {
                         patternList = updated
                         scope.launch { settings.setSubtitleScanPatterns(updated.toSet()) }
                     }
-                    editingPattern = null
+                    showPatternDialog = false
                 }) {
                     Text(stringResource(R.string.action_save))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { editingPattern = null }) {
+                TextButton(onClick = { showPatternDialog = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }

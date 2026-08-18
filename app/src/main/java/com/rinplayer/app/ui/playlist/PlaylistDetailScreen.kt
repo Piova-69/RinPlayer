@@ -85,7 +85,7 @@ fun PlaylistDetailScreen(
         }
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(bottom = 96.dp)
         ) {
             if (songs.isEmpty()) {
