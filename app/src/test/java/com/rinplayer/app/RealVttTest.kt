@@ -73,4 +73,15 @@ class RealVttTest {
         assertEquals(2600L, result.lines[0].startMs)
         assertEquals("闭上眼，深呼吸", result.lines[2].text)
     }
+
+    @Test
+    fun `vtt strips brace tags without regex crash`() {
+        // 含 {voice 注释} 和 <c> 标签的行，应被清理且不抛 PatternSyntaxException
+        val content = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<c>hello</c> {voice:girl} world"
+        val result = runCatching { VttParser.parse(content) }
+        assertTrue("parse must not crash", result.isSuccess)
+        val timed = result.getOrNull() as? SubtitleContent.Timed
+        assertEquals(1, timed?.lines?.size)
+        assertEquals("hello  world", timed?.lines?.get(0)?.text?.trim())
+    }
 }

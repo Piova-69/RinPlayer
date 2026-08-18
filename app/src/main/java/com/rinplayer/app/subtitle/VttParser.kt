@@ -102,7 +102,7 @@ object VttParser : SubtitleParser {
     private fun String.stripVttTags(): String {
         return this
             .replace(Regex("""<[^>]+>"""), "")
-            .replace(Regex("""\{\\.*}"""), "")
+            .replace(Regex("""\{[^}]*\}"""), "")
             .trim()
     }
 }
