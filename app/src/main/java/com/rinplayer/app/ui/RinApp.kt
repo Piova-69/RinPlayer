@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,11 +34,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavDestination
 import androidx.navigation.compose.NavHost
@@ -57,6 +62,14 @@ import com.rinplayer.app.ui.playlist.PlaylistsScreen
 import com.rinplayer.app.ui.playlist.RecentScreen
 import com.rinplayer.app.ui.settings.SettingsScreen
 import com.rinplayer.app.ui.theme.RinTheme
+import com.rinplayer.app.util.CoverArtColorCache
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
+import dev.chrisbanes.haze.hazeChild
+import dev.chrisbanes.haze.HazeDefaults
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun RinApp() {
@@ -71,6 +84,22 @@ fun RinApp() {
     val seedColor by settingsRepo.seedColorFlow.collectAsState(initial = "1B5E20")
 
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
+
+    // 封面种子色：正在播放且有封面时，用封面主色作为播放页主题种子
+    val scope = rememberCoroutineScope()
+    val currentSongByCover by PlayerManager.currentSong.collectAsState()
+    var coverSeedHex by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(currentSongByCover?.uri) {
+        val uri = currentSongByCover?.uri
+        coverSeedHex = null
+        if (uri != null) {
+            coverSeedHex = withContext(Dispatchers.IO) {
+                CoverArtColorCache.seedColorHex(context, uri)
+            }
+        }
+    }
+    val playerSeedHex = coverSeedHex ?: seedColor
+    val hazeState = remember { HazeState() }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
@@ -89,6 +118,7 @@ fun RinApp() {
     ) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            modifier = Modifier.haze(hazeState, HazeDefaults.style()),
             bottomBar = {
                 if (isBottomTab && !showNowPlaying) {
                     BottomBar(
@@ -99,7 +129,8 @@ fun RinApp() {
                                 launchSingleTop = true
                                 restoreState = true
                             }
-                        }
+                        },
+                        hazeState = hazeState
                     )
                 }
             }
@@ -177,21 +208,29 @@ fun RinApp() {
                     exit = slideOutVertically { it } + fadeOut()
                 ) {
                     MiniPlayer(
-                        onExpand = { showNowPlaying = true }
+                        onExpand = { showNowPlaying = true },
+                        hazeState = hazeState
                     )
                 }
             }
         }
 
-        // 全屏播放页
+        // 全屏播放页（强制深色 + 封面种子色 双层主题）
         AnimatedVisibility(
             visible = showNowPlaying,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut()
         ) {
-            PlayerScreen(
-                onClose = { showNowPlaying = false }
-            )
+            RinTheme(
+                followSystemDark = false,
+                forceDark = true,
+                dynamicColor = false,
+                seedColorHex = playerSeedHex
+            ) {
+                PlayerScreen(
+                    onClose = { showNowPlaying = false }
+                )
+            }
         }
     }
 }
@@ -199,13 +238,19 @@ fun RinApp() {
 @Composable
 private fun BottomBar(
     currentDestination: NavDestination?,
-    onSelect: (Destinations) -> Unit
+    onSelect: (Destinations) -> Unit,
+    hazeState: HazeState
 ) {
     val items = listOf(
         Destinations.Home to stringResource(R.string.nav_home),
         Destinations.Settings to stringResource(R.string.nav_settings)
     )
-    NavigationBar {
+    NavigationBar(
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
+        modifier = Modifier.hazeChild(hazeState, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), HazeDefaults.style())
+    ) {
         items.forEach { (dest, label) ->
             val selected = currentDestination?.route == dest.route
             NavigationBarItem(
@@ -215,7 +260,14 @@ private fun BottomBar(
                     if (dest is Destinations.Home) androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = label)
                     else androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = label)
                 },
-                label = { Text(label) }
+                label = { Text(label) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             )
         }
     }

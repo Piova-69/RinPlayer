@@ -58,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -71,6 +73,7 @@ import com.rinplayer.app.R
 import com.rinplayer.app.core.player.PlayerManager
 import com.rinplayer.app.core.player.RepeatMode
 import com.rinplayer.app.ui.components.formatDuration
+import com.rinplayer.app.util.CoverArtColorCache
 import com.rinplayer.app.util.MediaMetadataHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -148,10 +151,22 @@ fun PlayerScreen(
     // 进度条拖动
     var sliderPosition by remember(position) { mutableFloatStateOf(position.toFloat()) }
 
+    // 封面强调色（作为背景色）
+    var coverAccent by remember(song?.uri) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(song?.uri) {
+        val s = song ?: return@LaunchedEffect
+        coverAccent = withContext(Dispatchers.IO) {
+            CoverArtColorCache.seedColor(context, s.uri)?.let { Color(it) }
+        }
+    }
+    // 背景：封面主色深色渐变；无封面用深色回退
+    val bgTop = coverAccent?.copy(alpha = 0.35f) ?: Color(0xFF2A2A2A)
+    val bgBottom = Color(0xFF121212)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp)
@@ -164,13 +179,14 @@ fun PlayerScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onClose) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
             }
             Text(
                 text = stringResource(R.string.player_now_playing),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                color = Color.White
             )
             IconButton(onClick = {
                 val s = song ?: return@IconButton
@@ -192,12 +208,12 @@ fun PlayerScreen(
                 Icon(
                     imageVector = if (isFavorite.value) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                     contentDescription = stringResource(R.string.player_add_favorite),
-                    tint = if (isFavorite.value) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                    tint = if (isFavorite.value) Color(0xFFFF5252) else Color.White
                 )
             }
             Box {
                 IconButton(onClick = { showTopMenu = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.player_more_options))
+                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.player_more_options), tint = Color.White)
                 }
                 DropdownMenu(
                     expanded = showTopMenu,
@@ -231,7 +247,7 @@ fun PlayerScreen(
             Box(
                 modifier = Modifier
                     .size(240.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(24.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
@@ -254,14 +270,15 @@ fun PlayerScreen(
             Spacer(Modifier.height(16.dp))
             Text(
                 text = song?.title ?: stringResource(R.string.player_unknown_title),
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.headlineSmall,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                color = Color.White
             )
             Text(
                 text = song?.artist?.ifBlank { null } ?: stringResource(R.string.player_unknown_artist),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyLarge,
+                color = Color.White.copy(alpha = 0.8f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -282,7 +299,7 @@ fun PlayerScreen(
                     positionMs = position,
                     offsetMs = subtitleOffsetMs,
                     fontSizeScale = subtitleFontScale,
-                    textColor = MaterialTheme.colorScheme.onBackground,
+                    textColor = Color.White,
                     bgAlpha = subtitleBgAlpha,
                     emptyText = subtitleState.error ?: stringResource(R.string.player_no_subtitle),
                     modifier = Modifier.fillMaxSize()
@@ -309,11 +326,13 @@ fun PlayerScreen(
             ) {
                 Text(
                     text = formatDuration(position),
-                    style = MaterialTheme.typography.labelSmall
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.8f)
                 )
                 Text(
                     text = "-${formatDuration((duration - position).coerceAtLeast(0L))}",
-                    style = MaterialTheme.typography.labelSmall
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.8f)
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -328,41 +347,41 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Outlined.Shuffle,
                         contentDescription = stringResource(R.string.player_shuffle_on),
-                        tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        tint = if (shuffleEnabled) Color.White else Color.White.copy(alpha = 0.7f)
                     )
                 }
                 IconButton(onClick = { PlayerManager.previous() }) {
-                    Icon(Icons.Outlined.SkipPrevious, contentDescription = stringResource(R.string.action_previous), modifier = Modifier.size(32.dp))
+                    Icon(Icons.Outlined.SkipPrevious, contentDescription = stringResource(R.string.action_previous), modifier = Modifier.size(32.dp), tint = Color.White)
                 }
                 IconButton(
                     onClick = { PlayerManager.togglePlayPause() },
                     modifier = Modifier
                         .size(72.dp)
                         .clip(RoundedCornerShape(36.dp))
-                        .background(MaterialTheme.colorScheme.primary)
+                        .background(Color.White.copy(alpha = 0.25f))
                 ) {
                     if (isBuffering) {
                         CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = Color.White,
                             modifier = Modifier.size(32.dp)
                         )
                     } else {
                         Icon(
                             imageVector = if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                             contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = Color.White,
                             modifier = Modifier.size(36.dp)
                         )
                     }
                 }
                 IconButton(onClick = { PlayerManager.next() }) {
-                    Icon(Icons.Outlined.SkipNext, contentDescription = stringResource(R.string.action_next), modifier = Modifier.size(32.dp))
+                    Icon(Icons.Outlined.SkipNext, contentDescription = stringResource(R.string.action_next), modifier = Modifier.size(32.dp), tint = Color.White)
                 }
                 IconButton(onClick = { showSpeedMenu = true }) {
                     Text(
                         text = "x${speed}",
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = Color.White
                     )
                 }
             }
@@ -379,17 +398,17 @@ fun PlayerScreen(
                     Icon(
                         imageVector = if (repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
                         contentDescription = stringResource(R.string.player_repeat_off),
-                        tint = if (repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        tint = if (repeatMode != RepeatMode.OFF) Color.White else Color.White.copy(alpha = 0.7f)
                     )
                 }
                 IconButton(onClick = { PlayerManager.seekBackward(seekStep) }) {
-                    Icon(Icons.Outlined.FastRewind, contentDescription = stringResource(R.string.player_seek_backward, seekStep))
+                    Icon(Icons.Outlined.FastRewind, contentDescription = stringResource(R.string.player_seek_backward, seekStep), tint = Color.White)
                 }
                 IconButton(onClick = { PlayerManager.seekForward(seekStep) }) {
-                    Icon(Icons.Outlined.FastForward, contentDescription = stringResource(R.string.player_seek_forward, seekStep))
+                    Icon(Icons.Outlined.FastForward, contentDescription = stringResource(R.string.player_seek_forward, seekStep), tint = Color.White)
                 }
                 IconButton(onClick = { songToAdd = song }) {
-                    Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = stringResource(R.string.list_add_to_playlist))
+                    Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = stringResource(R.string.list_add_to_playlist), tint = Color.White)
                 }
             }
 

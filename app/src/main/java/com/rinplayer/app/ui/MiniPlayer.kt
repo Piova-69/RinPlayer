@@ -33,41 +33,54 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeDefaults
+import dev.chrisbanes.haze.hazeChild
 import com.rinplayer.app.R
 import com.rinplayer.app.core.player.PlayerManager
 
 @Composable
 fun MiniPlayer(
     onExpand: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null
 ) {
     val song by PlayerManager.currentSong.collectAsState()
     val isPlaying by PlayerManager.isPlaying.collectAsState()
 
     val current = song ?: return
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onExpand)
-            .padding(8.dp)
-    ) {
+    val base = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 6.dp)
+        .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+        .height(64.dp)
+        .clickable(onClick = onExpand)
+        .padding(horizontal = 12.dp, vertical = 8.dp)
+    val boxModifier = if (hazeState != null) {
+        base.hazeChild(
+            hazeState,
+            RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            HazeDefaults.style()
+        )
+    } else {
+        base.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f))
+    }
+    Box(modifier = boxModifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CoverThumb(url = null, modifier = Modifier.size(40.dp))
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = current.title,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = current.artist.ifBlank { stringResource(R.string.player_unknown_artist) },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -75,7 +88,8 @@ fun MiniPlayer(
             IconButton(onClick = { PlayerManager.togglePlayPause() }) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play)
+                    contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
         }

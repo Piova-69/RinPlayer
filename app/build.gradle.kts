@@ -85,6 +85,8 @@ dependencies {
     implementation(libs.juniversalchardet)
     implementation(libs.material.kolor)
     implementation(libs.reorderable)
+    implementation(libs.androidx.palette.ktx)
+    implementation(libs.haze.jetpack.compose)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
