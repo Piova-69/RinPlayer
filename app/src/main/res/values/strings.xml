@@ -103,11 +103,33 @@
     <string name="settings_diagnostics">诊断日志</string>
     <string name="settings_about">关于</string>
 
+    <!-- 设置页简介 -->
+    <string name="settings_general_desc">默认路径与通用选项</string>
+    <string name="settings_theme_desc">明暗模式、取色与主题色</string>
+    <string name="settings_personalization_desc">封面显示与界面个性化</string>
+    <string name="settings_motion_desc">动画与过渡效果</string>
+    <string name="settings_subtitle_desc">字幕样式、同步与文件规则</string>
+    <string name="settings_playback_desc">步长、循环、速度与睡眠</string>
+    <string name="settings_diagnostics_desc">查看与导出运行日志</string>
+    <string name="settings_about_desc">版本与应用信息</string>
+
+    <!-- 诊断 -->
+    <string name="diag_view_runtime">查看运行日志</string>
+    <string name="diag_view_runtime_desc">查看播放与服务的运行时日志</string>
+    <string name="diag_view_crash">查看崩溃日志</string>
+    <string name="diag_view_crash_desc">查看未捕获异常的崩溃堆栈</string>
+    <string name="diag_export">导出当前日志</string>
+    <string name="diag_export_desc">将日志导出为文本文件</string>
+
     <!-- 主题设置 -->
     <string name="setting_follow_system_dark">跟随系统深色模式</string>
+    <string name="setting_follow_system_dark_desc">自动跟随系统明暗切换</string>
     <string name="setting_force_dark">强制深色模式</string>
+    <string name="setting_force_dark_desc">始终使用深色主题</string>
     <string name="setting_dynamic_color">动态取色</string>
+    <string name="setting_dynamic_color_desc">从壁纸或封面提取主题色</string>
     <string name="setting_seed_color">主题色</string>
+    <string name="setting_seed_color_desc">自定义主题种子色</string>
     <string name="setting_seed_color_hint">输入十六进制颜色值，例如 1B5E20</string>
     <string name="setting_seed_color_invalid">颜色格式无效</string>
 
@@ -115,12 +137,15 @@
     <string name="setting_default_scan_path">默认扫描路径</string>
     <string name="setting_default_scan_path_hint">选择一个默认扫描文件夹</string>
     <string name="setting_animations">启用动画</string>
+    <string name="setting_animations_desc">开启界面过渡与滚动动效</string>
 
     <!-- 个性化 -->
     <string name="setting_show_cover">显示封面</string>
+    <string name="setting_show_cover_desc">在播放页显示音频封面</string>
 
     <!-- 字幕设置 -->
     <string name="setting_subtitle_enabled">启用字幕</string>
+    <string name="setting_subtitle_enabled_desc">在播放页显示同步字幕</string>
     <string name="setting_subtitle_font_size">字幕字号</string>
     <string name="setting_subtitle_text_color">字幕颜色</string>
     <string name="setting_subtitle_bg_alpha">背景透明度</string>
@@ -143,11 +168,15 @@
     <string name="setting_repeat_all">全部循环</string>
     <string name="setting_repeat_one">单曲循环</string>
     <string name="setting_default_speed">默认播放速度</string>
+    <string name="setting_default_speed_desc">0.5 到 2 倍速</string>
     <string name="setting_remember_position">记住播放位置</string>
+    <string name="setting_remember_position_desc">下次播放从上次位置继续</string>
     <string name="setting_sleep_timer">睡眠定时器（分钟）</string>
     <string name="setting_sleep_timer_off">关闭</string>
     <string name="setting_skip_intro">跳过片头（秒）</string>
+    <string name="setting_skip_intro_desc">播放开始时跳过前几秒</string>
     <string name="setting_skip_outro">跳过片尾（秒）</string>
+    <string name="setting_skip_outro_desc">接近结尾时自动跳下一首</string>
 
     <!-- 关于 -->
     <string name="about_version">版本 %1$s</string>

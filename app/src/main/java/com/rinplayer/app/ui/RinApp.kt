@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -119,6 +120,10 @@ fun RinApp() {
         dynamicColor = dynamicColor,
         seedColorHex = seedColor
     ) {
+        // 迷你播放器可见时预留高度（照搬示例 LocalMiniPlayerHeight）
+        val miniPlayerVisible = PlayerManager.currentSong.collectAsState().value != null && !showNowPlaying
+        val reservedMiniPlayerHeight = if (miniPlayerVisible) MiniPlayerDefaults.Height else 0.dp
+        CompositionLocalProvider(LocalMiniPlayerHeight provides reservedMiniPlayerHeight) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
@@ -228,6 +233,7 @@ fun RinApp() {
                 }
             }
         }
+        } // CompositionLocalProvider
 
         // 全屏播放页（强制深色 + 封面种子色 双层主题）
         AnimatedVisibility(
