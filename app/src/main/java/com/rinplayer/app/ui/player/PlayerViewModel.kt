@@ -1,0 +1,131 @@
+package com.rinplayer.app.ui.player
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.rinplayer.app.AppContainer
+import com.rinplayer.app.core.player.PlayerManager
+import com.rinplayer.app.subtitle.SubtitleContent
+import com.rinplayer.app.subtitle.SubtitleLoadResult
+import com.rinplayer.app.subtitle.SubtitleResolver
+import com.rinplayer.app.subtitle.TxtTimingMode
+import com.rinplayer.app.subtitle.model.SubtitleLine
+import com.rinplayer.app.subtitle.toLoadResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class SubtitleUiState(
+    val loading: Boolean = false,
+    val lines: List<SubtitleLine> = emptyList(),
+    val pendingTxtLines: List<String>? = null,
+    val loadedFileName: String? = null,
+    val error: String? = null
+)
+
+class PlayerViewModel : ViewModel() {
+
+    private val _subtitleState = MutableStateFlow(SubtitleUiState())
+    val subtitleState: StateFlow<SubtitleUiState> = _subtitleState.asStateFlow()
+
+    private val resolver = SubtitleResolver(AppContainer.context)
+
+    private var currentSongKey: String? = null
+    private var manualUri: Uri? = null
+
+    fun onSongChanged() {
+        val song = PlayerManager.currentSong.value ?: return
+        val key = song.uri
+        if (key == currentSongKey) return
+        currentSongKey = key
+        manualUri = null
+        _subtitleState.value = SubtitleUiState(loading = true)
+        loadAuto(song)
+    }
+
+    private fun loadAuto(song: com.rinplayer.app.domain.model.AudioFile) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val folder = AppContainer.folderRepository.getFolders().firstOrNull { it.id == song.folderId }
+            if (folder == null) {
+                _subtitleState.value = SubtitleUiState()
+                return@launch
+            }
+            val patterns = AppContainer.settingsRepository.subtitleScanPatternsFlow
+                .first()
+                .toList()
+            val uris = resolver.findMatchingSubtitleUris(
+                audioDirUri = Uri.parse(folder.rootUri),
+                audioFileName = song.fileName,
+                patterns = patterns
+            )
+            if (uris.isEmpty()) {
+                _subtitleState.value = SubtitleUiState()
+                return@launch
+            }
+            loadUri(uris.first(), song.fileName)
+        }
+    }
+
+    private fun loadUri(uri: Uri, fileName: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val result = resolver.loadSelected(uri).toLoadResult()
+                when (result) {
+                    is SubtitleLoadResult.Ready -> {
+                        _subtitleState.value = SubtitleUiState(
+                            loading = false,
+                            lines = result.lines,
+                            loadedFileName = fileName ?: uri.lastPathSegment?.substringAfterLast('/')
+                        )
+                    }
+                    is SubtitleLoadResult.PendingDuration -> {
+                        _subtitleState.value = SubtitleUiState(
+                            loading = false,
+                            pendingTxtLines = result.rawLines,
+                            loadedFileName = fileName ?: uri.lastPathSegment?.substringAfterLast('/')
+                        )
+                    }
+                }
+            }.onFailure {
+                _subtitleState.value = SubtitleUiState(
+                    loading = false,
+                    error = it.message
+                )
+            }
+        }
+    }
+
+    fun loadManual(uri: Uri) {
+        manualUri = uri
+        _subtitleState.value = SubtitleUiState(loading = true)
+        loadUri(uri, uri.lastPathSegment?.substringAfterLast('/'))
+    }
+
+    /** 音频时长就绪后为 TXT 分配时间戳。 */
+    fun assignTxtTimestampsIfNeeded(durationMs: Long) {
+        val pending = _subtitleState.value.pendingTxtLines ?: return
+        if (durationMs <= 0) return
+        viewModelScope.launch {
+            val mode = when (AppContainer.settingsRepository.subtitleTxtModeFlow.first()) {
+                "fixed" -> TxtTimingMode.FIXED_SECONDS
+                else -> TxtTimingMode.UNIFORM
+            }
+            val fixedSeconds = AppContainer.settingsRepository.subtitleTxtFixedSecondsFlow.first()
+            val assigned = resolver.assignTxtTimestamps(pending, durationMs, mode, fixedSeconds)
+            _subtitleState.value = _subtitleState.value.copy(
+                pendingTxtLines = null,
+                lines = assigned
+            )
+        }
+    }
+
+    fun clear() {
+        currentSongKey = null
+        manualUri = null
+        _subtitleState.value = SubtitleUiState()
+    }
+}

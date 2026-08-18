@@ -1,0 +1,417 @@
+package com.rinplayer.app.ui.player
+
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.outlined.FastForward
+import androidx.compose.material.icons.outlined.FastRewind
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rinplayer.app.AppContainer
+import com.rinplayer.app.R
+import com.rinplayer.app.core.player.PlayerManager
+import com.rinplayer.app.core.player.RepeatMode
+import com.rinplayer.app.ui.components.formatDuration
+import com.rinplayer.app.util.MediaMetadataHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun PlayerScreen(
+    onClose: () -> Unit,
+    viewModel: PlayerViewModel = viewModel()
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val song by PlayerManager.currentSong.collectAsState()
+    val isPlaying by PlayerManager.isPlaying.collectAsState()
+    val isBuffering by PlayerManager.isBuffering.collectAsState()
+    val duration by PlayerManager.durationMs.collectAsState()
+    val position by PlayerManager.positionMs.collectAsState()
+    val repeatMode by PlayerManager.repeatMode.collectAsState()
+    val shuffleEnabled by PlayerManager.shuffleEnabled.collectAsState()
+    val speed by PlayerManager.playbackSpeed.collectAsState()
+
+    val subtitleState by viewModel.subtitleState.collectAsState()
+
+    val subtitleFontScale by AppContainer.settingsRepository.subtitleFontScaleFlow.collectAsState(initial = 1f)
+    val subtitlePosition by AppContainer.settingsRepository.subtitlePositionFlow.collectAsState(initial = "bottom")
+    val subtitleBgAlpha by AppContainer.settingsRepository.subtitleBgAlphaFlow.collectAsState(initial = 0f)
+    val subtitleEnabled by AppContainer.settingsRepository.subtitleEnabledFlow.collectAsState(initial = true)
+    val subtitleOffsetMs by AppContainer.settingsRepository.subtitleDefaultOffsetMsFlow.collectAsState(initial = 0L)
+    val seekStep by AppContainer.settingsRepository.seekStepSecondsFlow.collectAsState(initial = 10)
+
+    val currentIndex by PlayerManager.currentIndex.collectAsState()
+    val isFavorite = remember(song?.uri) {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(song?.uri) {
+        if (song != null) {
+            isFavorite.value = AppContainer.favoriteRepository.isFavorite(song!!.uri)
+            viewModel.onSongChanged()
+        } else {
+            viewModel.clear()
+        }
+    }
+
+    // 封面
+    var coverBitmap by remember(song?.uri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(song?.uri) {
+        val s = song ?: return@LaunchedEffect
+        coverBitmap = withContext(Dispatchers.IO) {
+            MediaMetadataHelper.extractCoverFromUri(context, android.net.Uri.parse(s.uri))
+        }
+    }
+
+    var showSpeedMenu by remember { mutableStateOf(false) }
+    var showAddSubtitleDialog by remember { mutableStateOf(false) }
+
+    val subtitlePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.loadManual(uri)
+        }
+    }
+
+    // 进度条拖动
+    var sliderPosition by remember(position) { mutableFloatStateOf(position.toFloat()) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp)
+    ) {
+        // 顶部栏
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onClose) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.action_back))
+            }
+            Text(
+                text = stringResource(R.string.player_now_playing),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Center
+            )
+            IconButton(onClick = {
+                val s = song ?: return@IconButton
+                scope.launch {
+                    if (isFavorite.value) {
+                        AppContainer.favoriteRepository.removeFavorite(s.uri)
+                        isFavorite.value = false
+                    } else {
+                        AppContainer.favoriteRepository.addFavorite(
+                            com.rinplayer.app.domain.model.FavoriteSong(
+                                uri = s.uri, folderId = s.folderId,
+                                relativePath = s.relativePath, fileName = s.fileName, fileHash = s.fileHash
+                            )
+                        )
+                        isFavorite.value = true
+                    }
+                }
+            }) {
+                Icon(
+                    imageVector = if (isFavorite.value) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    contentDescription = stringResource(R.string.player_add_favorite),
+                    tint = if (isFavorite.value) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+
+        // 封面 + 标题 + 艺术家（上）
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(240.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                val bmp = coverBitmap
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = song?.title,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(72.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = song?.title ?: stringResource(R.string.player_unknown_title),
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = song?.artist?.ifBlank { null } ?: stringResource(R.string.player_unknown_artist),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(Modifier.weight(0.5f))
+
+        // 字幕区（中）
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(3f)
+        ) {
+            if (subtitleEnabled) {
+                SubtitleContainer(
+                    position = subtitlePosition,
+                    lines = subtitleState.lines,
+                    positionMs = position,
+                    offsetMs = subtitleOffsetMs,
+                    fontSizeScale = subtitleFontScale,
+                    textColor = MaterialTheme.colorScheme.onBackground,
+                    bgAlpha = subtitleBgAlpha,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        Spacer(Modifier.weight(0.5f))
+
+        // 进度条 + 时间（下）
+        Column(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Slider(
+                value = sliderPosition,
+                onValueChange = { sliderPosition = it },
+                onValueChangeFinished = { PlayerManager.seekTo(sliderPosition.toLong()) },
+                valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formatDuration(position),
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Text(
+                    text = "-${formatDuration((duration - position).coerceAtLeast(0L))}",
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+
+            // 控制按钮行
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { PlayerManager.setShuffle(!shuffleEnabled) }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Shuffle,
+                        contentDescription = stringResource(R.string.player_shuffle_on),
+                        tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                IconButton(onClick = { PlayerManager.previous() }) {
+                    Icon(Icons.Outlined.SkipPrevious, contentDescription = stringResource(R.string.action_previous), modifier = Modifier.size(32.dp))
+                }
+                IconButton(
+                    onClick = { PlayerManager.togglePlayPause() },
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(36.dp))
+                        .background(MaterialTheme.colorScheme.primary)
+                ) {
+                    if (isBuffering) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                            contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+                }
+                IconButton(onClick = { PlayerManager.next() }) {
+                    Icon(Icons.Outlined.SkipNext, contentDescription = stringResource(R.string.action_next), modifier = Modifier.size(32.dp))
+                }
+                IconButton(onClick = { showSpeedMenu = true }) {
+                    Text(
+                        text = "x${speed}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            // 第二行控制：循环 + 快进快退
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { PlayerManager.cycleRepeatMode() }) {
+                    Icon(
+                        imageVector = if (repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                        contentDescription = stringResource(R.string.player_repeat_off),
+                        tint = if (repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                IconButton(onClick = { PlayerManager.seekBackward(seekStep) }) {
+                    Icon(Icons.Outlined.FastRewind, contentDescription = stringResource(R.string.player_seek_backward, seekStep))
+                }
+                IconButton(onClick = { PlayerManager.seekForward(seekStep) }) {
+                    Icon(Icons.Outlined.FastForward, contentDescription = stringResource(R.string.player_seek_forward, seekStep))
+                }
+                IconButton(onClick = { showAddSubtitleDialog = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.player_add_subtitle))
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // 手动添加字幕
+            TextButton(
+                onClick = { showAddSubtitleDialog = true },
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Text(stringResource(R.string.player_add_subtitle))
+            }
+        }
+    }
+
+    // 倍速菜单
+    if (showSpeedMenu) {
+        DropdownMenu(
+            expanded = true,
+            onDismissRequest = { showSpeedMenu = false }
+        ) {
+            listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.player_speed, s.toString())) },
+                    onClick = {
+                        PlayerManager.setPlaybackSpeed(s)
+                        showSpeedMenu = false
+                    }
+                )
+            }
+        }
+    }
+
+    // 手动添加字幕对话框
+    if (showAddSubtitleDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddSubtitleDialog = false },
+            title = { Text(stringResource(R.string.player_add_subtitle)) },
+            text = {
+                Text(
+                    text = stringResource(R.string.player_add_subtitle),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showAddSubtitleDialog = false
+                    subtitlePicker.launch(arrayOf("text/*", "application/x-subrip"))
+                }) {
+                    Text(stringResource(R.string.action_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddSubtitleDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+}

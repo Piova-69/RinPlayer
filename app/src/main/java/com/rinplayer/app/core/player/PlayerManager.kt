@@ -72,6 +72,13 @@ object PlayerManager {
 
     private var positionSaveJob: Job? = null
     private var skipWatchJob: Job? = null
+    private var positionPollJob: Job? = null
+
+    private var pendingQueue: List<AudioFile>? = null
+    private var pendingStartIndex: Int = 0
+
+    private val _playerReady = MutableStateFlow(false)
+    val playerReady: StateFlow<Boolean> = _playerReady.asStateFlow()
 
     val sleepTimerManager = SleepTimerManager(scope)
 
@@ -84,6 +91,8 @@ object PlayerManager {
     fun attachPlayer(exoPlayer: ExoPlayer) {
         player = exoPlayer
         exoPlayer.addListener(playerListener)
+        _playerReady.value = true
+        applyPendingPlay()
     }
 
     private val playerListener = object : Player.Listener {
@@ -108,8 +117,10 @@ object PlayerManager {
             if (isPlaying) {
                 recordPlayback()
                 startPositionSaving()
+                startPositionPolling()
             } else {
                 stopPositionSaving()
+                stopPositionPolling()
             }
         }
 
@@ -121,13 +132,32 @@ object PlayerManager {
 
     // ---- 队列操作 ----
     fun playQueue(songs: List<AudioFile>, startIndex: Int = 0) {
-        val exo = player ?: return
+        val exo = player
         if (songs.isEmpty()) return
+        if (exo == null) {
+            pendingQueue = songs
+            pendingStartIndex = startIndex
+            _queue.value = songs
+            _currentIndex.value = startIndex
+            _currentSong.value = songs.getOrNull(startIndex)
+            return
+        }
         val items = songs.map { toMediaItem(it) }
         exo.setMediaItems(items, startIndex, 0L)
         _queue.value = songs
         _currentIndex.value = startIndex
         _currentSong.value = songs.getOrNull(startIndex)
+        exo.prepare()
+        exo.play()
+    }
+
+    private fun applyPendingPlay() {
+        val exo = player ?: return
+        val pending = pendingQueue ?: return
+        pendingQueue = null
+        val items = pending.map { toMediaItem(it) }
+        exo.setMediaItems(items, pendingStartIndex, 0L)
+        _queue.value = pending
         exo.prepare()
         exo.play()
     }
@@ -279,6 +309,23 @@ object PlayerManager {
         positionSaveJob?.cancel()
         positionSaveJob = null
         stopSkipWatch()
+    }
+
+    private fun startPositionPolling() {
+        stopPositionPolling()
+        positionPollJob = scope.launch {
+            while (true) {
+                val exo = player ?: break
+                _positionMs.value = exo.currentPosition
+                _durationMs.value = exo.duration
+                delay(500)
+            }
+        }
+    }
+
+    private fun stopPositionPolling() {
+        positionPollJob?.cancel()
+        positionPollJob = null
     }
 
     /** 跳过片头片尾：在播放位置到达片头时长时跳到片头之后；接近片尾时自动跳下一首。 */

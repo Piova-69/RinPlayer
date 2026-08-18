@@ -1,3 +1,168 @@
 <resources>
+    <!-- 通用 -->
     <string name="app_name">RinPlayer</string>
+    <string name="action_ok">确定</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_back">返回</string>
+    <string name="action_add">添加</string>
+    <string name="action_remove">移除</string>
+    <string name="action_delete">删除</string>
+    <string name="action_rename">重命名</string>
+    <string name="action_edit">编辑</string>
+    <string name="action_save">保存</string>
+    <string name="action_confirm">确认</string>
+    <string name="action_close">关闭</string>
+    <string name="action_refresh">刷新</string>
+    <string name="action_play">播放</string>
+    <string name="action_pause">暂停</string>
+    <string name="action_next">下一首</string>
+    <string name="action_previous">上一首</string>
+    <string name="loading">加载中…</string>
+    <string name="empty">暂无内容</string>
+    <string name="error_occurred">出错了</string>
+
+    <!-- 底部导航 -->
+    <string name="nav_home">主页</string>
+    <string name="nav_settings">设置</string>
+
+    <!-- 主页 -->
+    <string name="home_title">主页</string>
+    <string name="home_continue_playing">继续播放</string>
+    <string name="home_no_continue">还没有播放记录</string>
+    <string name="home_authorized_folders">已授权文件夹</string>
+    <string name="home_no_folders">尚未授权任何文件夹</string>
+    <string name="home_add_folder">添加文件夹</string>
+    <string name="home_add_folder_hint">授权一个包含音频文件的文件夹</string>
+    <string name="home_favorite">我的收藏</string>
+    <string name="home_recent">最近播放</string>
+    <string name="home_playlists">播放列表</string>
+    <string name="home_scanning">正在扫描音频文件…</string>
+    <string name="home_scan_done">扫描完成：%1$d 个文件</string>
+    <string name="home_scan_empty">该文件夹中没有音频文件</string>
+    <string name="home_resume_position">上次播到 %1$s</string>
+    <string name="folder_audio_count">%1$d 个音频</string>
+
+    <!-- 权限引导 -->
+    <string name="perm_title">需要音频读取权限</string>
+    <string name="perm_message">为了播放本地音频，需要您授权读取媒体文件权限，并选择一个包含音频文件的文件夹。</string>
+    <string name="perm_grant">授权权限</string>
+    <string name="perm_skip">跳过</string>
+    <string name="perm_choose_folder">选择文件夹</string>
+
+    <!-- 文件夹列表 -->
+    <string name="folder_detail_title">音频文件</string>
+
+    <!-- 播放页 -->
+    <string name="player_now_playing">正在播放</string>
+    <string name="player_no_subtitle">未找到字幕</string>
+    <string name="player_add_subtitle">手动添加字幕</string>
+    <string name="player_subtitle_loaded">字幕已加载：%1$s</string>
+    <string name="player_subtitle_failed">字幕加载失败</string>
+    <string name="player_subtitle_pending">字幕待同步（正在获取音频时长）</string>
+    <string name="player_unknown_artist">未知艺术家</string>
+    <string name="player_unknown_title">未知曲目</string>
+    <string name="player_repeat_off">循环模式：列表循环</string>
+    <string name="player_repeat_all">循环模式：全部循环</string>
+    <string name="player_repeat_one">循环模式：单曲循环</string>
+    <string name="player_shuffle_on">随机播放已开启</string>
+    <string name="player_shuffle_off">随机播放已关闭</string>
+    <string name="player_speed">倍速 %1$sx</string>
+    <string name="player_speed_selector">倍速</string>
+    <string name="player_seek_forward">快进 %1$d 秒</string>
+    <string name="player_seek_backward">快退 %1$d 秒</string>
+    <string name="player_no_media">暂无播放内容</string>
+
+    <!-- 字幕设置 -->
+    <string name="subtitle_position_bottom">底部</string>
+    <string name="subtitle_position_top">顶部</string>
+    <string name="subtitle_position_center">全屏居中</string>
+
+    <!-- 列表页 -->
+    <string name="list_favorites_title">我的收藏</string>
+    <string name="list_recent_title">最近播放</string>
+    <string name="list_playlists_title">播放列表</string>
+    <string name="list_playlist_empty">列表为空</string>
+    <string name="list_create_playlist">新建播放列表</string>
+    <string name="list_playlist_name">播放列表名称</string>
+    <string name="list_add_to_playlist">添加到播放列表</string>
+    <string name="list_remove_from_playlist">从列表移除</string>
+    <string name="list_delete_playlist">删除播放列表</string>
+    <string name="list_delete_playlist_confirm">确定删除该播放列表？</string>
+    <string name="list_favorite_added">已收藏</string>
+    <string name="list_favorite_removed">已取消收藏</string>
+    <string name="list_more">更多</string>
+
+    <!-- 设置 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_general">通用</string>
+    <string name="settings_theme">主题</string>
+    <string name="settings_personalization">个性化</string>
+    <string name="settings_motion">动效</string>
+    <string name="settings_subtitle">字幕</string>
+    <string name="settings_playback">播放</string>
+    <string name="settings_about">关于</string>
+
+    <!-- 主题设置 -->
+    <string name="setting_follow_system_dark">跟随系统深色模式</string>
+    <string name="setting_force_dark">强制深色模式</string>
+    <string name="setting_dynamic_color">动态取色</string>
+    <string name="setting_seed_color">主题色</string>
+    <string name="setting_seed_color_hint">输入十六进制颜色值，例如 1B5E20</string>
+    <string name="setting_seed_color_invalid">颜色格式无效</string>
+
+    <!-- 通用设置 -->
+    <string name="setting_default_scan_path">默认扫描路径</string>
+    <string name="setting_default_scan_path_hint">选择一个默认扫描文件夹</string>
+    <string name="setting_animations">启用动画</string>
+
+    <!-- 个性化 -->
+    <string name="setting_show_cover">显示封面</string>
+
+    <!-- 字幕设置 -->
+    <string name="setting_subtitle_enabled">启用字幕</string>
+    <string name="setting_subtitle_font_size">字幕字号</string>
+    <string name="setting_subtitle_text_color">字幕颜色</string>
+    <string name="setting_subtitle_bg_alpha">背景透明度</string>
+    <string name="setting_subtitle_position">字幕位置</string>
+    <string name="setting_subtitle_default_offset">默认字幕偏移（秒）</string>
+    <string name="setting_subtitle_scan_patterns">字幕文件名规则</string>
+    <string name="setting_subtitle_scan_patterns_hint">每行一个规则，{name} 代表音频文件名（不含扩展名）</string>
+    <string name="setting_subtitle_txt_mode">TXT 字幕时序</string>
+    <string name="setting_subtitle_txt_uniform">按总时长均分</string>
+    <string name="setting_subtitle_txt_fixed">每行固定秒数</string>
+    <string name="setting_subtitle_txt_fixed_seconds">每行秒数</string>
+    <string name="setting_subtitle_offset_range">偏移范围 ±10 秒</string>
+
+    <!-- 播放设置 -->
+    <string name="setting_seek_step">快进快退步长</string>
+    <string name="setting_seek_step_10s">10 秒</string>
+    <string name="setting_seek_step_30s">30 秒</string>
+    <string name="setting_default_repeat">默认循环模式</string>
+    <string name="setting_repeat_off">列表循环</string>
+    <string name="setting_repeat_all">全部循环</string>
+    <string name="setting_repeat_one">单曲循环</string>
+    <string name="setting_default_speed">默认播放速度</string>
+    <string name="setting_remember_position">记住播放位置</string>
+    <string name="setting_sleep_timer">睡眠定时器（分钟）</string>
+    <string name="setting_sleep_timer_off">关闭</string>
+    <string name="setting_skip_intro">跳过片头（秒）</string>
+    <string name="setting_skip_outro">跳过片尾（秒）</string>
+
+    <!-- 关于 -->
+    <string name="about_version">版本 %1$s</string>
+    <string name="about_description">专注播放带字幕/歌词的本地音频</string>
+
+    <!-- 播放器底部弹层 -->
+    <string name="player_more_options">更多选项</string>
+    <string name="player_add_favorite">收藏</string>
+    <string name="player_remove_favorite">取消收藏</string>
+    <string name="player_add_to_playlist">加入播放列表</string>
+    <string name="player_sleep_timer">睡眠定时</string>
+
+    <!-- 睡眠定时器 -->
+    <string name="sleep_timer_title">睡眠定时</string>
+    <string name="sleep_timer_minutes">%1$d 分钟后停止</string>
+    <string name="sleep_timer_finish_current">播完当前曲目停止</string>
+    <string name="sleep_timer_finish_playlist">播完整个队列停止</string>
+    <string name="sleep_timer_cancel">取消定时</string>
 </resources>

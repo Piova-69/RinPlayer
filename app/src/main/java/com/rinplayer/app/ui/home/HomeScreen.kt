@@ -1,0 +1,348 @@
+package com.rinplayer.app.ui.home
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.rinplayer.app.AppContainer
+import com.rinplayer.app.R
+import com.rinplayer.app.data.db.entity.FolderEntity
+import com.rinplayer.app.domain.model.AudioFile
+import com.rinplayer.app.util.PlaybackLauncher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    onOpenFolder: (Long) -> Unit,
+    onOpenFavorites: () -> Unit,
+    onOpenRecent: () -> Unit,
+    onOpenPlaylists: () -> Unit,
+    onOpenPlayer: () -> Unit,
+    onResumePlayback: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val folders by AppContainer.folderRepository.observeFolders().collectAsState(initial = emptyList())
+    val recentSongs by AppContainer.recentRepository.observeRecent().collectAsState(initial = emptyList())
+    val lastPlayedUri by AppContainer.settingsRepository.lastPlayedUriFlow.collectAsState(initial = "")
+    val lastPlayedPosition by AppContainer.settingsRepository.lastPlayedPositionFlow.collectAsState(initial = 0L)
+    val lastPlayedDuration by AppContainer.settingsRepository.lastPlayedDurationFlow.collectAsState(initial = 0L)
+    val currentSong by com.rinplayer.app.core.player.PlayerManager.currentSong.collectAsState()
+
+    var scanningFolder by remember { mutableStateOf<FolderEntity?>(null) }
+    var scanMessage by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    // 权限申请
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    val permissionRequested by AppContainer.settingsRepository.storagePermissionRequestedFlow.collectAsState(initial = false)
+    LaunchedEffect(permissionRequested) {
+        if (!permissionRequested) {
+            val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+            else Manifest.permission.READ_EXTERNAL_STORAGE
+            permissionLauncher.launch(permission)
+            AppContainer.settingsRepository.setStoragePermissionRequested(true)
+        }
+    }
+
+    // SAF 文件夹授权
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val folder = withContext(Dispatchers.IO) {
+                    AppContainer.folderRepository.grantFolder(uri)
+                }
+                if (folder != null) {
+                    scanningFolder = folder
+                    val count = withContext(Dispatchers.IO) {
+                        AppContainer.folderRepository.scanFolder(folder)
+                    }
+                    scanningFolder = null
+                    scanMessage = context.getString(R.string.home_scan_done, count)
+                    snackbarHostState.showSnackbar(scanMessage ?: "")
+                }
+            }
+        }
+    }
+
+    // 继续播放：优先当前播放，否则最近播放
+    val continueSong = remember(currentSong, recentSongs) {
+        if (currentSong != null) currentSong
+        else recentSongs.firstOrNull { it.uri == lastPlayedUri }?.let {
+            AudioFile(
+                uri = it.uri, folderId = it.folderId, relativePath = it.relativePath,
+                fileName = it.fileName, fileHash = it.fileHash,
+                title = it.fileName.substringBeforeLast('.'),
+                artist = "", durationMs = lastPlayedDuration, sizeBytes = 0,
+                format = it.fileName.substringAfterLast('.', ""), bitrateKbps = 0,
+                sampleRateHz = 0, mtime = 0L
+            )
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            LargeTopAppBar(
+                title = { Text(stringResource(R.string.home_title)) },
+                actions = {
+                    if (scanningFolder != null) {
+                        CircularProgressIndicator(modifier = Modifier.padding(end = 16.dp).size(24.dp))
+                    } else {
+                        FilledTonalButton(
+                            onClick = { folderPicker.launch(null) },
+                            modifier = Modifier.padding(end = 8.dp)
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.home_add_folder))
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.largeTopAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 96.dp, start = 16.dp, end = 16.dp)
+        ) {
+            item { Spacer(Modifier.height(8.dp)) }
+
+            // 继续播放卡片
+            item {
+                ContinueCard(
+                    song = continueSong,
+                    positionMs = if (currentSong?.uri == continueSong?.uri) {
+                        com.rinplayer.app.core.player.PlayerManager.positionMs.collectAsState().value
+                    } else lastPlayedPosition,
+                    durationMs = continueSong?.durationMs ?: lastPlayedDuration,
+                    onResume = {
+                        val cs = continueSong
+                        if (cs != null) {
+                            PlaybackLauncher.play(context, listOf(cs), 0)
+                            onResumePlayback()
+                        }
+                    }
+                )
+            }
+
+            item { Spacer(Modifier.height(20.dp)) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EntryCard(Icons.Filled.Favorite, stringResource(R.string.home_favorite), onOpenFavorites, Modifier.weight(1f))
+                    EntryCard(Icons.Filled.History, stringResource(R.string.home_recent), onOpenRecent, Modifier.weight(1f))
+                    EntryCard(Icons.AutoMirrored.Outlined.PlaylistPlay, stringResource(R.string.home_playlists), onOpenPlaylists, Modifier.weight(1f))
+                }
+            }
+
+            item { Spacer(Modifier.height(20.dp)) }
+            item {
+                Text(
+                    text = stringResource(R.string.home_authorized_folders),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+
+            if (folders.isEmpty()) {
+                item {
+                    EmptyFolderState()
+                }
+            } else {
+                items(folders, key = { it.id }) { folder ->
+                    FolderCard(
+                        folderId = folder.id,
+                        name = folder.displayName,
+                        audioCount = folder.audioCount,
+                        onClick = { onOpenFolder(folder.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueCard(
+    song: AudioFile?,
+    positionMs: Long,
+    durationMs: Long,
+    onResume: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = song != null, onClick = onResume),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.home_continue_playing),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Spacer(Modifier.height(8.dp))
+            if (song == null) {
+                Text(
+                    text = stringResource(R.string.home_no_continue),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                )
+            } else {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (durationMs > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.home_resume_position, formatTime(positionMs)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(8.dp))
+            Text(text = label, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun FolderCard(
+    folderId: Long,
+    name: String,
+    audioCount: Int,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Filled.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = stringResource(R.string.folder_audio_count, audioCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyFolderState() {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = stringResource(R.string.home_no_folders),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.home_add_folder_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+        )
+    }
+}
+
+private fun formatTime(ms: Long): String {
+    val totalSec = ms / 1000
+    return "%d:%02d".format(totalSec / 60, totalSec % 60)
+}
