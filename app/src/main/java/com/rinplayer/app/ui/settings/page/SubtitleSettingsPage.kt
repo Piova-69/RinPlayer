@@ -55,6 +55,7 @@ fun SubtitleSettingsPage(onBack: () -> Unit) {
 
     var showPositionDialog by remember { mutableStateOf(false) }
     var showTxtModeDialog by remember { mutableStateOf(false) }
+    var showOffsetDialog by remember { mutableStateOf(false) }
     var editingPattern by remember { mutableStateOf<String?>(null) }
     var patternInput by remember { mutableStateOf("") }
     var patternList by remember(patterns) { mutableStateOf(patterns.sorted()) }
@@ -99,7 +100,7 @@ fun SubtitleSettingsPage(onBack: () -> Unit) {
                 SettingRow(
                     title = stringResource(R.string.setting_subtitle_default_offset),
                     subtitle = stringResource(R.string.setting_subtitle_offset_range),
-                    onClick = { /* TODO: 弹窗调整 offset */ },
+                    onClick = { showOffsetDialog = true },
                     trailing = {
                         Text(
                             text = if (offsetMs == 0L) "0s" else "%.1fs".format(offsetMs / 1000.0),
@@ -210,6 +211,38 @@ fun SubtitleSettingsPage(onBack: () -> Unit) {
             selected = txtMode,
             onSelect = { scope.launch { settings.setSubtitleTxtMode(it) }; showTxtModeDialog = false },
             onDismiss = { showTxtModeDialog = false }
+        )
+    }
+
+    if (showOffsetDialog) {
+        AlertDialog(
+            onDismissRequest = { showOffsetDialog = false },
+            title = { Text(stringResource(R.string.setting_subtitle_default_offset)) },
+            text = {
+                Column {
+                    Text(
+                        text = stringResource(R.string.setting_subtitle_offset_range),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(8.dp))
+                    SettingSlider(
+                        title = stringResource(R.string.setting_subtitle_default_offset),
+                        value = (offsetMs / 1000f).coerceIn(-10f, 10f),
+                        onValueChange = { sec ->
+                            scope.launch { settings.setSubtitleDefaultOffsetMs((sec * 1000).toLong()) }
+                        },
+                        valueRange = -10f..10f,
+                        steps = 199,
+                        valueDisplay = "%.1fs".format(offsetMs / 1000.0)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showOffsetDialog = false }) {
+                    Text(stringResource(R.string.action_confirm))
+                }
+            }
         )
     }
 

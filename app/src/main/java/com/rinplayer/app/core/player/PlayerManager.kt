@@ -134,6 +134,7 @@ object PlayerManager {
     fun playQueue(songs: List<AudioFile>, startIndex: Int = 0) {
         val exo = player
         if (songs.isEmpty()) return
+        applyPlaybackDefaults()
         if (exo == null) {
             pendingQueue = songs
             pendingStartIndex = startIndex
@@ -153,6 +154,7 @@ object PlayerManager {
 
     private fun applyPendingPlay() {
         val exo = player ?: return
+        applyPlaybackDefaults()
         val pending = pendingQueue ?: return
         pendingQueue = null
         val items = pending.map { toMediaItem(it) }
@@ -264,8 +266,23 @@ object PlayerManager {
     }
 
     // ---- 内部 ----
-    private fun toMediaItem(song: AudioFile): MediaItem {
-        return MediaItem.Builder()
+    private fun applyPlaybackDefaults() {
+        val settings = settingsRepository ?: return
+        scope.launch {
+            val mode = settings.defaultRepeatModeFlow.first()
+            val speed = settings.defaultPlaybackSpeedFlow.first()
+            setRepeatMode(
+                when (mode) {
+                    "repeat_off" -> RepeatMode.OFF
+                    "repeat_one" -> RepeatMode.ONE
+                    else -> RepeatMode.ALL
+                }
+            )
+            setPlaybackSpeed(speed)
+        }
+    }
+
+    private fun toMediaItem(song: AudioFile): MediaItem {        return MediaItem.Builder()
             .setUri(Uri.parse(song.uri))
             .setMediaMetadata(
                 MediaMetadata.Builder()
