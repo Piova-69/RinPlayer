@@ -30,7 +30,7 @@ import com.rinplayer.app.data.db.entity.RecentEntity
         PlaybackPositionEntity::class
     ],
     version = 1,
-    exportSchema = true
+    exportSchema = false
 )
 abstract class RinDatabase : RoomDatabase() {
     abstract fun folderDao(): FolderDao
