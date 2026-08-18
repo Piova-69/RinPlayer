@@ -85,16 +85,22 @@ fun HomeScreen(
     var scanMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // 权限申请
-    val permissionLauncher = rememberLauncherForActivityResult(
+    // 权限申请（读取媒体 + 通知）
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
     val permissionRequested by AppContainer.settingsRepository.storagePermissionRequestedFlow.collectAsState(initial = false)
     LaunchedEffect(permissionRequested) {
         if (!permissionRequested) {
-            val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
-            else Manifest.permission.READ_EXTERNAL_STORAGE
-            permissionLauncher.launch(permission)
+            if (Build.VERSION.SDK_INT >= 33) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                storagePermissionLauncher.launch(Manifest.permission.READ_MEDIA_AUDIO)
+            } else {
+                storagePermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
             AppContainer.settingsRepository.setStoragePermissionRequested(true)
         }
     }

@@ -150,6 +150,7 @@ object PlayerManager {
         _currentSong.value = songs.getOrNull(startIndex)
         exo.prepare()
         exo.play()
+        schedulePositionRestore(startIndex)
     }
 
     private fun applyPendingPlay() {
@@ -162,6 +163,7 @@ object PlayerManager {
         _queue.value = pending
         exo.prepare()
         exo.play()
+        schedulePositionRestore(pendingStartIndex)
     }
 
     fun playSong(song: AudioFile, queue: List<AudioFile>? = null) {
@@ -266,8 +268,15 @@ object PlayerManager {
     }
 
     // ---- 内部 ----
-    private fun applyPlaybackDefaults() {
-        val settings = settingsRepository ?: return
+    private fun schedulePositionRestore(index: Int) {
+        scope.launch {
+            // 等媒体就绪后恢复位置
+            kotlinx.coroutines.delay(300)
+            restorePositionIfNeeded()
+        }
+    }
+
+    private fun applyPlaybackDefaults() {        val settings = settingsRepository ?: return
         scope.launch {
             val mode = settings.defaultRepeatModeFlow.first()
             val speed = settings.defaultPlaybackSpeedFlow.first()
