@@ -9,6 +9,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +66,7 @@ import com.rinplayer.app.ui.settings.SettingsScreen
 import com.rinplayer.app.ui.theme.RinTheme
 import com.rinplayer.app.util.CoverArtColorCache
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.haze
 import dev.chrisbanes.haze.hazeChild
 import dev.chrisbanes.haze.HazeDefaults
@@ -118,7 +121,6 @@ fun RinApp() {
     ) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            modifier = Modifier.haze(hazeState, HazeDefaults.style()),
             bottomBar = {
                 if (isBottomTab && !showNowPlaying) {
                     BottomBar(
@@ -139,7 +141,17 @@ fun RinApp() {
                 NavHost(
                     navController = navController,
                     startDestination = Destinations.Home.route,
-                    modifier = Modifier.padding(innerPadding)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .haze(
+                            hazeState,
+                            HazeStyle(
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0f),
+                                blurRadius = 24.dp,
+                                noiseFactor = HazeDefaults.noiseFactor
+                            )
+                        )
                 ) {
                     composable(Destinations.Home.route) {
                         HomeScreen(
@@ -200,12 +212,14 @@ fun RinApp() {
                     }
                 }
 
-                // Mini player
+                // Mini player（照搬示例：底部对齐 + 滑入滑出）
                 AnimatedVisibility(
                     visible = PlayerManager.currentSong.collectAsState().value != null && !showNowPlaying,
-                    modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
-                    enter = slideInVertically { it } + fadeIn(),
-                    exit = slideOutVertically { it } + fadeOut()
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(bottom = innerPadding.calculateBottomPadding()),
+                    enter = slideInVertically(tween(220, easing = FastOutSlowInEasing), initialOffsetY = { it / 2 }) + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(180, easing = FastOutSlowInEasing), targetOffsetY = { it / 2 }) + fadeOut(tween(120))
                 ) {
                     MiniPlayer(
                         onExpand = { showNowPlaying = true },
@@ -249,7 +263,7 @@ private fun BottomBar(
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
-        modifier = Modifier.hazeChild(hazeState, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), HazeDefaults.style())
+        modifier = Modifier.hazeChild(state = hazeState)
     ) {
         items.forEach { (dest, label) ->
             val selected = currentDestination?.route == dest.route
