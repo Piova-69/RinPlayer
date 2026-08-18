@@ -1,0 +1,104 @@
+package com.rinplayer.app.domain.model
+
+import com.rinplayer.app.data.db.entity.AudioFileEntity
+import com.rinplayer.app.data.db.entity.FavoriteEntity
+import com.rinplayer.app.data.db.entity.PlaylistSongEntity
+import com.rinplayer.app.data.db.entity.RecentEntity
+
+data class AudioFile(
+    val uri: String,
+    val folderId: Long,
+    val relativePath: String,
+    val fileName: String,
+    val fileHash: String,
+    val title: String,
+    val artist: String,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val format: String,
+    val bitrateKbps: Int,
+    val sampleRateHz: Int,
+    val mtime: Long
+) {
+    companion object {
+        fun fromEntity(entity: AudioFileEntity): AudioFile = AudioFile(
+            uri = entity.uri,
+            folderId = entity.folderId,
+            relativePath = entity.relativePath,
+            fileName = entity.fileName,
+            fileHash = entity.fileHash,
+            title = entity.title,
+            artist = entity.artist,
+            durationMs = entity.durationMs,
+            sizeBytes = entity.sizeBytes,
+            format = entity.format,
+            bitrateKbps = entity.bitrateKbps,
+            sampleRateHz = entity.sampleRateHz,
+            mtime = entity.mtime
+        )
+    }
+}
+
+data class Folder(
+    val id: Long,
+    val rootUri: String,
+    val displayName: String,
+    val grantedAt: Long,
+    val audioCount: Int = 0
+)
+
+data class PlaylistSong(
+    val uri: String,
+    val folderId: Long,
+    val relativePath: String,
+    val fileName: String,
+    val fileHash: String
+) {
+    companion object {
+        fun fromEntity(entity: PlaylistSongEntity): PlaylistSong = PlaylistSong(
+            uri = entity.uri,
+            folderId = entity.folderId,
+            relativePath = entity.relativePath,
+            fileName = entity.fileName,
+            fileHash = entity.fileHash
+        )
+    }
+}
+
+data class FavoriteSong(
+    val uri: String,
+    val folderId: Long,
+    val relativePath: String,
+    val fileName: String,
+    val fileHash: String
+) {
+    companion object {
+        fun fromEntity(entity: FavoriteEntity): FavoriteSong = FavoriteSong(
+            uri = entity.uri,
+            folderId = entity.folderId,
+            relativePath = entity.relativePath,
+            fileName = entity.fileName,
+            fileHash = entity.fileHash
+        )
+    }
+}
+
+data class RecentSong(
+    val uri: String,
+    val folderId: Long,
+    val relativePath: String,
+    val fileName: String,
+    val fileHash: String,
+    val playedAt: Long
+) {
+    companion object {
+        fun fromEntity(entity: RecentEntity): RecentSong = RecentSong(
+            uri = entity.uri,
+            folderId = entity.folderId,
+            relativePath = entity.relativePath,
+            fileName = entity.fileName,
+            fileHash = entity.fileHash,
+            playedAt = entity.playedAt
+        )
+    }
+}
