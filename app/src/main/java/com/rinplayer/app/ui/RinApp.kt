@@ -155,6 +155,11 @@ fun RinApp() {
     val playerSeedHex = coverSeedHex ?: seedColor
     val hazeState = remember { HazeState() }
 
+    // 自定义背景
+    val backgroundImageUri by settingsRepo.backgroundImageUriFlow.collectAsState(initial = null)
+    val backgroundImageBlur by settingsRepo.backgroundImageBlurFlow.collectAsState(initial = 0f)
+    val backgroundImageAlpha by settingsRepo.backgroundImageAlphaFlow.collectAsState(initial = 0.3f)
+
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
 
@@ -171,12 +176,33 @@ fun RinApp() {
         seedColorHex = seedColor
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            // 自定义背景层（haze 源之一，照搬示例）
+            val backgroundModifier = if (backgroundImageUri == null) {
+                Modifier
+            } else Modifier
+                .haze(
+                    hazeState,
+                    HazeStyle(
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0f),
+                        blurRadius = 30.dp,
+                        noiseFactor = HazeDefaults.noiseFactor
+                    )
+                )
+            CustomBackground(
+                imageUri = backgroundImageUri,
+                blur = backgroundImageBlur,
+                alpha = backgroundImageAlpha,
+                modifier = backgroundModifier
+            )
+
             // 迷你播放器可见时预留高度（照搬示例 LocalMiniPlayerHeight）
             val miniPlayerVisible = PlayerManager.currentSong.collectAsState().value != null && !showNowPlaying
             val reservedMiniPlayerHeight = if (miniPlayerVisible) MiniPlayerDefaults.Height else 0.dp
             CompositionLocalProvider(LocalMiniPlayerHeight provides reservedMiniPlayerHeight) {
                 Scaffold(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = if (backgroundImageUri == null) {
+                        MaterialTheme.colorScheme.background
+                    } else Color.Transparent,
                     bottomBar = {
                         if (isBottomTab && !showNowPlaying) {
                             BottomBar(

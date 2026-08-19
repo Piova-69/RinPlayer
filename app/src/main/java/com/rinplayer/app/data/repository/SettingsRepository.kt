@@ -53,6 +53,11 @@ private object Keys {
     // 个性化
     val SHOW_COVER_ART = booleanPreferencesKey("show_cover_art")
 
+    // 自定义背景
+    val BACKGROUND_IMAGE_URI = stringPreferencesKey("background_image_uri")
+    val BACKGROUND_IMAGE_BLUR = floatPreferencesKey("background_image_blur")
+    val BACKGROUND_IMAGE_ALPHA = floatPreferencesKey("background_image_alpha")
+
     // 引导
     val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     val STORAGE_PERMISSION_REQUESTED = booleanPreferencesKey("storage_permission_requested")
@@ -118,6 +123,13 @@ class SettingsRepository(private val context: Context) {
     val showCoverArtFlow: Flow<Boolean> =
         context.dataStore.data.map { it[Keys.SHOW_COVER_ART] ?: true }
 
+    val backgroundImageUriFlow: Flow<String?> =
+        context.dataStore.data.map { it[Keys.BACKGROUND_IMAGE_URI] }
+    val backgroundImageBlurFlow: Flow<Float> =
+        context.dataStore.data.map { it[Keys.BACKGROUND_IMAGE_BLUR] ?: 0f }
+    val backgroundImageAlphaFlow: Flow<Float> =
+        context.dataStore.data.map { it[Keys.BACKGROUND_IMAGE_ALPHA] ?: 0.3f }
+
     val onboardingCompletedFlow: Flow<Boolean> =
         context.dataStore.data.map { it[Keys.ONBOARDING_COMPLETED] ?: false }
     val storagePermissionRequestedFlow: Flow<Boolean> =
@@ -162,6 +174,12 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun setAnimationsEnabled(v: Boolean) = context.dataStore.edit { it[Keys.ANIMATIONS_ENABLED] = v }
     suspend fun setShowCoverArt(v: Boolean) = context.dataStore.edit { it[Keys.SHOW_COVER_ART] = v }
+
+    suspend fun setBackgroundImageUri(uri: String?) = context.dataStore.edit {
+        if (uri == null) it.remove(Keys.BACKGROUND_IMAGE_URI) else it[Keys.BACKGROUND_IMAGE_URI] = uri
+    }
+    suspend fun setBackgroundImageBlur(v: Float) = context.dataStore.edit { it[Keys.BACKGROUND_IMAGE_BLUR] = v }
+    suspend fun setBackgroundImageAlpha(v: Float) = context.dataStore.edit { it[Keys.BACKGROUND_IMAGE_ALPHA] = v }
     suspend fun setOnboardingCompleted(v: Boolean) = context.dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = v }
     suspend fun setStoragePermissionRequested(v: Boolean) = context.dataStore.edit { it[Keys.STORAGE_PERMISSION_REQUESTED] = v }
 
