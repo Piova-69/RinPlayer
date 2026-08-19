@@ -24,6 +24,9 @@ Thumbs.db
 # Logs
 *.log
 
+# 本地调试产物（构建 APK、测试文档、崩溃日志）——正式发布走 GitHub Releases
+dist/
+
 # 示例文件
 音频示例/
 字幕示例/
