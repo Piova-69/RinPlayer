@@ -11,18 +11,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.rinplayer.app.ui.components.performHapticFeedback
 
 private val SettingsItemShape = RoundedCornerShape(18.dp)
 
-/** 设置项点击热区（照搬示例 settingsItemClickable） */
+/** 设置项点击热区（照搬示例 settingsItemClickable，带触觉反馈） */
+@Composable
 fun Modifier.settingsItemClickable(
     enabled: Boolean = true,
     onClick: () -> Unit
 ): Modifier {
+    val context = LocalContext.current
     return this
         .clip(SettingsItemShape)
-        .clickable(enabled = enabled, onClick = onClick)
+        .clickable(enabled = enabled, onClick = {
+            context.performHapticFeedback()
+            onClick()
+        })
 }
 
 /**

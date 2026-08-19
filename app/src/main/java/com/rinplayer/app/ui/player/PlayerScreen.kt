@@ -72,6 +72,7 @@ import com.rinplayer.app.AppContainer
 import com.rinplayer.app.R
 import com.rinplayer.app.core.player.PlayerManager
 import com.rinplayer.app.core.player.RepeatMode
+import com.rinplayer.app.ui.components.HapticIconButton
 import com.rinplayer.app.ui.components.formatDuration
 import com.rinplayer.app.util.CoverArtColorCache
 import com.rinplayer.app.util.MediaMetadataHelper
@@ -178,7 +179,7 @@ fun PlayerScreen(
                 .height(56.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onClose) {
+            HapticIconButton(onClick = onClose) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
             }
             Text(
@@ -188,8 +189,8 @@ fun PlayerScreen(
                 textAlign = TextAlign.Center,
                 color = Color.White
             )
-            IconButton(onClick = {
-                val s = song ?: return@IconButton
+            HapticIconButton(onClick = {
+                val s = song ?: return@HapticIconButton
                 scope.launch {
                     if (isFavorite.value) {
                         AppContainer.favoriteRepository.removeFavorite(s.uri)
@@ -212,7 +213,7 @@ fun PlayerScreen(
                 )
             }
             Box {
-                IconButton(onClick = { showTopMenu = true }) {
+                HapticIconButton(onClick = { showTopMenu = true }) {
                     Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.player_more_options), tint = Color.White)
                 }
                 DropdownMenu(
@@ -343,17 +344,17 @@ fun PlayerScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { PlayerManager.setShuffle(!shuffleEnabled) }) {
+                HapticIconButton(onClick = { PlayerManager.setShuffle(!shuffleEnabled) }) {
                     Icon(
                         imageVector = Icons.Outlined.Shuffle,
                         contentDescription = stringResource(R.string.player_shuffle_on),
                         tint = if (shuffleEnabled) Color.White else Color.White.copy(alpha = 0.7f)
                     )
                 }
-                IconButton(onClick = { PlayerManager.previous() }) {
+                HapticIconButton(onClick = { PlayerManager.previous() }) {
                     Icon(Icons.Outlined.SkipPrevious, contentDescription = stringResource(R.string.action_previous), modifier = Modifier.size(32.dp), tint = Color.White)
                 }
-                IconButton(
+                HapticIconButton(
                     onClick = { PlayerManager.togglePlayPause() },
                     modifier = Modifier
                         .size(72.dp)
@@ -374,10 +375,10 @@ fun PlayerScreen(
                         )
                     }
                 }
-                IconButton(onClick = { PlayerManager.next() }) {
+                HapticIconButton(onClick = { PlayerManager.next() }) {
                     Icon(Icons.Outlined.SkipNext, contentDescription = stringResource(R.string.action_next), modifier = Modifier.size(32.dp), tint = Color.White)
                 }
-                IconButton(onClick = { showSpeedMenu = true }) {
+                HapticIconButton(onClick = { showSpeedMenu = true }) {
                     Text(
                         text = "x${speed}",
                         style = MaterialTheme.typography.labelLarge,
@@ -394,20 +395,20 @@ fun PlayerScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { PlayerManager.cycleRepeatMode() }) {
+                HapticIconButton(onClick = { PlayerManager.cycleRepeatMode() }) {
                     Icon(
                         imageVector = if (repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
                         contentDescription = stringResource(R.string.player_repeat_off),
                         tint = if (repeatMode != RepeatMode.OFF) Color.White else Color.White.copy(alpha = 0.7f)
                     )
                 }
-                IconButton(onClick = { PlayerManager.seekBackward(seekStep) }) {
+                HapticIconButton(onClick = { PlayerManager.seekBackward(seekStep) }) {
                     Icon(Icons.Outlined.FastRewind, contentDescription = stringResource(R.string.player_seek_backward, seekStep), tint = Color.White)
                 }
-                IconButton(onClick = { PlayerManager.seekForward(seekStep) }) {
+                HapticIconButton(onClick = { PlayerManager.seekForward(seekStep) }) {
                     Icon(Icons.Outlined.FastForward, contentDescription = stringResource(R.string.player_seek_forward, seekStep), tint = Color.White)
                 }
-                IconButton(onClick = { songToAdd = song }) {
+                HapticIconButton(onClick = { songToAdd = song }) {
                     Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = stringResource(R.string.list_add_to_playlist), tint = Color.White)
                 }
             }

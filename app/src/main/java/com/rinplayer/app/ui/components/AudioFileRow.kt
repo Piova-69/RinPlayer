@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rinplayer.app.R
 import com.rinplayer.app.domain.model.AudioFile
+import com.rinplayer.app.ui.components.performHapticFeedback
 
 @Composable
 fun AudioFileRow(
@@ -35,10 +36,14 @@ fun AudioFileRow(
     trailing: (@Composable () -> Unit)? = null,
     highlight: Boolean = false
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = {
+                context.performHapticFeedback()
+                onClick()
+            })
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(12.dp))
             .then(
