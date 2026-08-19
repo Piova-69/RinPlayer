@@ -25,9 +25,14 @@ class FolderRepository(private val context: Context) {
     private val db = RinDatabase.get(context)
     private val folderDao = db.folderDao()
     private val audioFileDao = db.audioFileDao()
+    private val metaStore = FolderMetaStore(context)
 
     fun observeFolders(): Flow<List<Folder>> =
-        combine(folderDao.observeAll(), audioFileDao.observeAllCounts()) { folders, counts ->
+        combine(
+            folderDao.observeAll(),
+            audioFileDao.observeAllCounts(),
+            metaStore.observeMeta()
+        ) { folders, counts, meta ->
             val countMap = counts.associate { it.folderId to it.count }
             folders.map { folder ->
                 Folder(
@@ -35,14 +40,24 @@ class FolderRepository(private val context: Context) {
                     rootUri = folder.rootUri,
                     displayName = folder.displayName,
                     grantedAt = folder.grantedAt,
-                    audioCount = countMap[folder.id] ?: 0
+                    audioCount = countMap[folder.id] ?: 0,
+                    customName = meta.customNames[folder.id],
+                    coverUri = meta.coverUris[folder.id] ?: meta.defaultCoverUris[folder.id]
                 )
             }
         }
 
+    /** 观察单个文件夹（含自定义名/封面） */
+    fun observeFolder(folderId: Long): Flow<Folder?> =
+        observeFolders().map { list -> list.firstOrNull { it.id == folderId } }
+
     suspend fun getFolders(): List<FolderEntity> = folderDao.getAll()
 
     suspend fun getFolderByRootUri(rootUri: String): FolderEntity? = folderDao.getByRootUri(rootUri)
+
+    suspend fun setCustomName(folderId: Long, name: String) = metaStore.setCustomName(folderId, name)
+
+    suspend fun setCoverUri(folderId: Long, uri: String) = metaStore.setCoverUri(folderId, uri)
 
     fun getFolderIntent(): Intent =
         Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
@@ -83,13 +98,19 @@ class FolderRepository(private val context: Context) {
     suspend fun scanFolder(folder: FolderEntity): Int = withContext(Dispatchers.IO) {
         val rootUri = Uri.parse(folder.rootUri)
         val uris = SafScanner.scanAudioFiles(context, rootUri)
+        var firstCoverUri: String? = null
         val entities = uris.mapNotNull { uri ->
             val relativePath = SafScanner.relativePath(context, rootUri, uri)
             val fileName = uri.lastPathSegment?.substringAfterLast('/') ?: relativePath.substringAfterLast('/')
-            buildAudioEntity(folder, uri, relativePath, fileName)
+            val (entity, hasCover) = buildAudioEntity(folder, uri, relativePath, fileName)
+            if (entity != null && hasCover && firstCoverUri == null) {
+                firstCoverUri = uri.toString()
+            }
+            entity
         }
         audioFileDao.deleteByFolder(folder.id)
         audioFileDao.insertAll(entities)
+        metaStore.setDefaultCoverUri(folder.id, firstCoverUri)
         entities.size
     }
 
@@ -98,10 +119,10 @@ class FolderRepository(private val context: Context) {
         uri: Uri,
         relativePath: String,
         fileName: String
-    ): AudioFileEntity? {
+    ): Pair<AudioFileEntity?, Boolean> {
         val (displayName, size) = MediaMetadataHelper.queryDisplayNameSize(context.contentResolver, uri)
         val meta = MediaMetadataHelper.readMetadata(context, null, uri)
-        val fileHash = computeHash(uri) ?: return null
+        val fileHash = computeHash(uri) ?: return null to false
         val title = meta?.title ?: displayName?.substringBeforeLast('.') ?: fileName.substringBeforeLast('.')
         val artist = meta?.artist ?: ""
         return AudioFileEntity(
@@ -118,7 +139,7 @@ class FolderRepository(private val context: Context) {
             bitrateKbps = meta?.bitrateKbps ?: 0,
             sampleRateHz = meta?.sampleRateHz ?: 0,
             mtime = System.currentTimeMillis()
-        )
+        ) to (meta?.hasEmbeddedCover == true)
     }
 
     private fun computeHash(uri: Uri): String? = runCatching {

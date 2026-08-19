@@ -1,5 +1,6 @@
 package com.rinplayer.app.ui.library
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,6 +57,8 @@ fun FolderDetailScreen(
     var songs by remember { mutableStateOf<List<AudioFile>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var songToAdd by remember { mutableStateOf<AudioFile?>(null) }
+    var showMenu by remember { mutableStateOf(false) }
+    val folder by AppContainer.folderRepository.observeFolder(folderId).collectAsState(initial = null)
 
     LaunchedEffect(folderId) {
         loading = true
@@ -68,12 +72,29 @@ fun FolderDetailScreen(
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = Color.Transparent,
         topBar = {
             LargeTopAppBar(
-                title = { Text(stringResource(R.string.folder_detail_title)) },
+                title = {
+                    Text(folder?.displayTitle ?: stringResource(R.string.folder_detail_title))
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                    }
+                },
+                actions = {
+                    if (folder != null) {
+                        Box {
+                            IconButton(onClick = { showMenu = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.list_more))
+                            }
+                            com.rinplayer.app.ui.components.FolderMenu(
+                                folder = folder!!,
+                                expanded = showMenu,
+                                onDismiss = { showMenu = false }
+                            )
+                        }
                     }
                 },
                 scrollBehavior = scrollBehavior,

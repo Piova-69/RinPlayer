@@ -21,10 +21,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.times
 import androidx.compose.ui.unit.sp
 import com.rinplayer.app.subtitle.SubtitleIndex
 import com.rinplayer.app.subtitle.model.SubtitleLine
@@ -62,15 +64,18 @@ fun SubtitleView(
         SubtitleIndex.findCurrentIndex(lines, positionMs, offsetMs)
     }
 
-    // 自动滚动到当前句。根据 position 调整顶部内边距，使当前句显示在指定区域。
+    // 自动滚动到当前句。当前句显示在第二行（上方可见前一句，下方可见后两句）。
     BoxWithConstraints(modifier = modifier) {
         val containerHeight = maxHeight
+        val density = LocalDensity.current
+        // 行高估算：lineHeight(26sp*scale) + 上下 padding(12dp)
+        val lineHeight = with(density) { (26 * fontSizeScale).sp.toDp() } + 12.dp
         val topPad = when (position) {
-            "top" -> containerHeight * 0.08f
+            "top" -> lineHeight * 0.5f
             "center" -> containerHeight * 0.5f
-            else -> containerHeight * 0.68f // bottom
+            else -> lineHeight * 1.5f // bottom：当前句位于第二行
         }
-        val bottomPad = (containerHeight - topPad).coerceAtLeast(containerHeight * 0.1f)
+        val bottomPad = (containerHeight - topPad).coerceAtLeast(lineHeight * 2f)
 
         LaunchedEffect(currentIndex) {
             if (currentIndex in lines.indices && !listState.isScrollInProgress) {

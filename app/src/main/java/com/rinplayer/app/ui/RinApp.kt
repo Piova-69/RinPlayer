@@ -163,11 +163,8 @@ fun RinApp() {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
 
-    // 是否隐藏底部栏：播放页全屏时不显示
-    val isBottomTab = currentDestination?.route in listOf(
-        Destinations.Home.route,
-        Destinations.Settings.route
-    )
+    // 底部栏：除全屏播放页外所有页面显示（子页面也保留主页/设置导航）
+    val isBottomTab = currentDestination?.route != null
 
     RinTheme(
         followSystemDark = followSystemDark,

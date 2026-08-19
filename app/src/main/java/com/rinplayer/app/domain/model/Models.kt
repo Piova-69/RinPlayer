@@ -44,8 +44,13 @@ data class Folder(
     val rootUri: String,
     val displayName: String,
     val grantedAt: Long,
-    val audioCount: Int = 0
-)
+    val audioCount: Int = 0,
+    val customName: String? = null,
+    val coverUri: String? = null
+) {
+    /** 显示用名称：自定义名优先，否则原始文件夹名 */
+    val displayTitle: String get() = customName?.takeIf { it.isNotBlank() } ?: displayName
+}
 
 data class PlaylistSong(
     val uri: String,

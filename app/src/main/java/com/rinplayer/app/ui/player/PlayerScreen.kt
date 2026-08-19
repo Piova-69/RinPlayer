@@ -172,82 +172,85 @@ fun PlayerScreen(
             .navigationBarsPadding()
             .padding(horizontal = 20.dp)
     ) {
-        // 顶部栏
-        Row(
+        // 顶部栏（标题绝对居中，两侧按钮不影响居中）
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .height(56.dp)
         ) {
-            HapticIconButton(onClick = onClose) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
-            }
             Text(
                 text = stringResource(R.string.player_now_playing),
                 style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center),
                 color = Color.White
             )
-            HapticIconButton(onClick = {
-                val s = song ?: return@HapticIconButton
-                scope.launch {
-                    if (isFavorite.value) {
-                        AppContainer.favoriteRepository.removeFavorite(s.uri)
-                        isFavorite.value = false
-                    } else {
-                        AppContainer.favoriteRepository.addFavorite(
-                            com.rinplayer.app.domain.model.FavoriteSong(
-                                uri = s.uri, folderId = s.folderId,
-                                relativePath = s.relativePath, fileName = s.fileName, fileHash = s.fileHash
-                            )
-                        )
-                        isFavorite.value = true
-                    }
-                }
-            }) {
-                Icon(
-                    imageVector = if (isFavorite.value) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    contentDescription = stringResource(R.string.player_add_favorite),
-                    tint = if (isFavorite.value) Color(0xFFFF5252) else Color.White
-                )
+            HapticIconButton(
+                onClick = onClose,
+                modifier = Modifier.align(Alignment.CenterStart)
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
             }
-            Box {
-                HapticIconButton(onClick = { showTopMenu = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.player_more_options), tint = Color.White)
+            Row(modifier = Modifier.align(Alignment.CenterEnd)) {
+                HapticIconButton(onClick = {
+                    val s = song ?: return@HapticIconButton
+                    scope.launch {
+                        if (isFavorite.value) {
+                            AppContainer.favoriteRepository.removeFavorite(s.uri)
+                            isFavorite.value = false
+                        } else {
+                            AppContainer.favoriteRepository.addFavorite(
+                                com.rinplayer.app.domain.model.FavoriteSong(
+                                    uri = s.uri, folderId = s.folderId,
+                                    relativePath = s.relativePath, fileName = s.fileName, fileHash = s.fileHash
+                                )
+                            )
+                            isFavorite.value = true
+                        }
+                    }
+                }) {
+                    Icon(
+                        imageVector = if (isFavorite.value) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        contentDescription = stringResource(R.string.player_add_favorite),
+                        tint = if (isFavorite.value) Color(0xFFFF5252) else Color.White
+                    )
                 }
-                DropdownMenu(
-                    expanded = showTopMenu,
-                    onDismissRequest = { showTopMenu = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.player_add_subtitle)) },
-                        onClick = {
-                            showTopMenu = false
-                            showAddSubtitleDialog = true
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.list_add_to_playlist)) },
-                        onClick = {
-                            showTopMenu = false
-                            songToAdd = song
-                        }
-                    )
+                Box {
+                    HapticIconButton(onClick = { showTopMenu = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.player_more_options), tint = Color.White)
+                    }
+                    DropdownMenu(
+                        expanded = showTopMenu,
+                        onDismissRequest = { showTopMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.player_add_subtitle)) },
+                            onClick = {
+                                showTopMenu = false
+                                showAddSubtitleDialog = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.list_add_to_playlist)) },
+                            onClick = {
+                                showTopMenu = false
+                                songToAdd = song
+                            }
+                        )
+                    }
                 }
             }
         }
 
-        // 封面 + 标题 + 艺术家（上）
+        // 封面 + 标题 + 艺术家（上，封面缩小给字幕更多空间）
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp),
+                .padding(top = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(240.dp)
+                    .size(170.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center

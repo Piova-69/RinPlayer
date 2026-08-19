@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -161,6 +162,7 @@ fun HomeScreen(
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = Color.Transparent,
         topBar = {
             LargeTopAppBar(
                 title = { Text(stringResource(R.string.home_title)) },
@@ -188,7 +190,11 @@ fun HomeScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
+        val listState = androidx.compose.runtime.saveable.rememberSaveable(
+            saver = androidx.compose.foundation.lazy.LazyListState.Saver
+        ) { androidx.compose.foundation.lazy.LazyListState() }
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(bottom = 96.dp, start = 16.dp, end = 16.dp)
         ) {
@@ -251,9 +257,7 @@ fun HomeScreen(
                     ) {
                         rowFolders.forEach { folder ->
                             FolderGridCard(
-                                folderId = folder.id,
-                                name = folder.displayName,
-                                audioCount = folder.audioCount,
+                                folder = folder,
                                 onClick = { onOpenFolder(folder.id) },
                                 modifier = Modifier.weight(1f)
                             )
@@ -419,15 +423,14 @@ private fun EntryCard(
     }
 }
 
-/** 文件夹网格卡片（照搬示例 PlaylistCard 视觉：1:1 图标区 + 标题 + 副标题） */
+/** 文件夹网格卡片（封面 + 右下角三点菜单） */
 @Composable
 private fun FolderGridCard(
-    folderId: Long,
-    name: String,
-    audioCount: Int,
+    folder: com.rinplayer.app.domain.model.Folder,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showMenu by remember { mutableStateOf(false) }
     Card(
         modifier = modifier
             .padding(vertical = 4.dp)
@@ -443,26 +446,48 @@ private fun FolderGridCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Folder,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(40.dp)
+                com.rinplayer.app.ui.components.FolderCover(
+                    coverUri = folder.coverUri,
+                    modifier = Modifier.fillMaxSize(),
+                    cornerRadius = 10,
+                    iconSize = 40
                 )
+                // 右下角三点菜单
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp)
+                ) {
+                    com.rinplayer.app.ui.components.HapticIconButton(
+                        onClick = { showMenu = true },
+                        modifier = Modifier
+                            .size(28.dp)
+                            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = stringResource(R.string.list_more),
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    com.rinplayer.app.ui.components.FolderMenu(
+                        folder = folder,
+                        expanded = showMenu,
+                        onDismiss = { showMenu = false }
+                    )
+                }
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = name,
+                text = folder.displayTitle,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = stringResource(R.string.folder_audio_count, audioCount),
+                text = stringResource(R.string.folder_audio_count, folder.audioCount),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

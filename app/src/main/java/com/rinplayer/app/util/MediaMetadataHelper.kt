@@ -43,11 +43,10 @@ object MediaMetadataHelper {
         }
     }
 
-    private val coverCache = object : LruCache<String, android.graphics.Bitmap>(COVER_CACHE_SIZE) {
-        override fun entryRemoved(evicted: Boolean, key: String, oldValue: android.graphics.Bitmap, newValue: android.graphics.Bitmap?) {
-            oldValue.recycle()
-        }
-    }
+    // 注意：不能 recycle 逐出的 Bitmap——UI 组件（播放页/迷你播放器/继续播放卡片）
+    // 仍持有引用，recycle 会导致 "Canvas: trying to use a recycled bitmap" 崩溃。
+    // 采样解码后单张最大 512px，32 张缓存内存占用可控。
+    private val coverCache = LruCache<String, android.graphics.Bitmap>(COVER_CACHE_SIZE)
 
     fun cachedCoverFor(filePath: String?): android.graphics.Bitmap? {
         if (filePath.isNullOrBlank()) return null
