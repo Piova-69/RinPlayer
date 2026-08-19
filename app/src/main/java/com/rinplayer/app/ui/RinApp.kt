@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -47,7 +48,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.navigation.NavDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -106,6 +107,18 @@ fun RinApp() {
         followSystemDark -> systemDark
         else -> false
     }
+
+    // 状态栏/导航栏图标颜色跟随应用主题（浅色=深色图标，深色=浅色图标）
+    // 全屏播放页恒为深色，打开时图标固定为浅色
+    val activity = context as? android.app.Activity
+    SideEffect {
+        val window = activity?.window ?: return@SideEffect
+        val useDarkIcons = !isDark && !showNowPlaying
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = useDarkIcons
+        controller.isAppearanceLightNavigationBars = useDarkIcons
+    }
+
     val currentThemeBackgroundArgb = MaterialTheme.colorScheme.background.toArgb()
 
     fun requestThemeToggle(originInWindow: Offset, startRadiusPx: Float) {

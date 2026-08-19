@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -149,7 +150,14 @@ fun PlayerScreen(
     }
 
     // 进度条拖动
-    var sliderPosition by remember(position) { mutableFloatStateOf(position.toFloat()) }
+    var isDraggingSlider by remember { mutableStateOf(false) }
+    var sliderPosition by remember(song?.uri) { mutableFloatStateOf(position.toFloat()) }
+    // 播放位置推进时不打断拖动：仅未拖拽时同步进度
+    LaunchedEffect(position, isDraggingSlider) {
+        if (!isDraggingSlider) {
+            sliderPosition = position.toFloat()
+        }
+    }
 
     // 封面强调色（作为背景色）
     var coverAccent by remember(song?.uri) { mutableStateOf<Color?>(null) }
@@ -160,7 +168,10 @@ fun PlayerScreen(
         }
     }
     // 背景：封面主色深色渐变；无封面用深色回退
-    val bgTop = coverAccent?.copy(alpha = 0.35f) ?: Color(0xFF2A2A2A)
+    // 封面强调色与深色底混合为不透明色，避免半透明背景透出底层应用内容
+    val bgTop = coverAccent?.let { accent ->
+        Color(androidx.core.graphics.ColorUtils.blendARGB(accent.toArgb(), 0xFF121212.toInt(), 0.35f))
+    } ?: Color(0xFF2A2A2A)
     val bgBottom = Color(0xFF121212)
 
     Column(
@@ -318,9 +329,16 @@ fun PlayerScreen(
         ) {
             com.rinplayer.app.ui.components.WaveformSlider(
                 value = if (duration > 0) (sliderPosition / duration.toFloat()).coerceIn(0f, 1f) else 0f,
+                onValueChangeStarted = { isDraggingSlider = true },
                 onValueChange = { fraction -> sliderPosition = fraction * duration.toFloat() },
-                onValueChangeFinished = { PlayerManager.seekTo(sliderPosition.toLong()) },
-                onValueChangeCanceled = { sliderPosition = position.toFloat() },
+                onValueChangeFinished = {
+                    isDraggingSlider = false
+                    PlayerManager.seekTo(sliderPosition.toLong())
+                },
+                onValueChangeCanceled = {
+                    isDraggingSlider = false
+                    sliderPosition = position.toFloat()
+                },
                 isPlaying = isPlaying && !isBuffering,
                 modifier = Modifier.fillMaxWidth()
             )

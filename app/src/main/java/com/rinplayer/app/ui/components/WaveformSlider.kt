@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -59,6 +60,13 @@ fun WaveformSlider(
 
     var isDragging by remember { mutableStateOf(false) }
 
+    // 用 rememberUpdatedState 保持 pointerInput 键稳定，避免父级重组时
+    // 回调引用变化导致 pointerInput 重启、拖动被取消。
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
+    val currentOnValueChangeStarted by rememberUpdatedState(onValueChangeStarted)
+    val currentOnValueChangeCanceled by rememberUpdatedState(onValueChangeCanceled)
+
     val animatedAmplitude by animateFloatAsState(
         targetValue = if (isPlaying && !isDragging) WAVE_AMPLITUDE else 0f,
         animationSpec = tween(durationMillis = 500, easing = LinearEasing),
@@ -71,32 +79,27 @@ fun WaveformSlider(
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
-            .pointerInput(
-                onValueChange,
-                onValueChangeFinished,
-                onValueChangeStarted,
-                onValueChangeCanceled
-            ) {
+            .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
                         if (canvasWidth > 0f) {
                             val startValue = (offset.x / canvasWidth).coerceIn(0f, 1f)
-                            onValueChangeStarted(startValue)
+                            currentOnValueChangeStarted(startValue)
                         }
                     },
                     onDragEnd = {
                         isDragging = false
-                        onValueChangeFinished()
+                        currentOnValueChangeFinished()
                     },
                     onDragCancel = {
                         isDragging = false
-                        onValueChangeCanceled()
+                        currentOnValueChangeCanceled()
                     },
                     onDrag = { change, _ ->
                         if (canvasWidth > 0) {
                             val newValue = (change.position.x / canvasWidth).coerceIn(0f, 1f)
-                            onValueChange(newValue)
+                            currentOnValueChange(newValue)
                         }
                     }
                 )
