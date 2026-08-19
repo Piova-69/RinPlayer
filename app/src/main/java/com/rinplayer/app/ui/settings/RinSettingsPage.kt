@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.rinplayer.app.R
 
@@ -19,7 +20,7 @@ enum class RinSettingsPage(
 ) {
     General(R.string.settings_general, R.string.settings_general_desc, Icons.Outlined.Settings),
     Theme(R.string.settings_theme, R.string.settings_theme_desc, Icons.Outlined.Palette),
-    Personalization(R.string.settings_personalization, R.string.settings_personalization_desc, Icons.Outlined.Settings),
+    Personalization(R.string.settings_personalization, R.string.settings_personalization_desc, Icons.Outlined.Tune),
     Motion(R.string.settings_motion, R.string.settings_motion_desc, Icons.Outlined.MotionPhotosOn),
     Subtitle(R.string.settings_subtitle, R.string.settings_subtitle_desc, Icons.Outlined.Subtitles),
     Playback(R.string.settings_playback, R.string.settings_playback_desc, Icons.Outlined.PlayCircle),

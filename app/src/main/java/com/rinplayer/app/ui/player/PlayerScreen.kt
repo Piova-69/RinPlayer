@@ -43,7 +43,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -317,11 +316,12 @@ fun PlayerScreen(
         Column(
             modifier = Modifier.fillMaxWidth()
         ) {
-            Slider(
-                value = sliderPosition,
-                onValueChange = { sliderPosition = it },
+            com.rinplayer.app.ui.components.WaveformSlider(
+                value = if (duration > 0) (sliderPosition / duration.toFloat()).coerceIn(0f, 1f) else 0f,
+                onValueChange = { fraction -> sliderPosition = fraction * duration.toFloat() },
                 onValueChangeFinished = { PlayerManager.seekTo(sliderPosition.toLong()) },
-                valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
+                onValueChangeCanceled = { sliderPosition = position.toFloat() },
+                isPlaying = isPlaying && !isBuffering,
                 modifier = Modifier.fillMaxWidth()
             )
             Row(
@@ -453,7 +453,7 @@ fun PlayerScreen(
             title = { Text(stringResource(R.string.player_add_subtitle)) },
             text = {
                 Text(
-                    text = stringResource(R.string.player_add_subtitle),
+                    text = stringResource(R.string.player_add_subtitle_hint),
                     style = MaterialTheme.typography.bodyMedium
                 )
             },

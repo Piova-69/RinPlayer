@@ -33,10 +33,9 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,7 +45,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -63,15 +61,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rinplayer.app.AppContainer
 import com.rinplayer.app.R
 import com.rinplayer.app.data.db.entity.FolderEntity
 import com.rinplayer.app.domain.model.AudioFile
+import com.rinplayer.app.ui.components.performHapticFeedback
 import com.rinplayer.app.util.PlaybackLauncher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -89,7 +91,8 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val folders by AppContainer.folderRepository.observeFolders().collectAsState(initial = emptyList())
+    val homeViewModel: HomeViewModel = viewModel()
+    val folders by homeViewModel.folders.collectAsState()
     val recentSongs by AppContainer.recentRepository.observeRecent().collectAsState(initial = emptyList())
     val lastPlayedUri by AppContainer.settingsRepository.lastPlayedUriFlow.collectAsState(initial = "")
     val lastPlayedPosition by AppContainer.settingsRepository.lastPlayedPositionFlow.collectAsState(initial = 0L)
@@ -190,11 +193,8 @@ fun HomeScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        val listState = androidx.compose.runtime.saveable.rememberSaveable(
-            saver = androidx.compose.foundation.lazy.LazyListState.Saver
-        ) { androidx.compose.foundation.lazy.LazyListState() }
         LazyColumn(
-            state = listState,
+            state = homeViewModel.listState,
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(bottom = 96.dp, start = 16.dp, end = 16.dp)
         ) {
@@ -423,13 +423,14 @@ private fun EntryCard(
     }
 }
 
-/** 文件夹网格卡片（封面 + 右下角三点菜单） */
+/** 文件夹网格卡片（封面 + 底部右端横向三点菜单） */
 @Composable
 private fun FolderGridCard(
     folder: com.rinplayer.app.domain.model.Folder,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
     Card(
         modifier = modifier
@@ -453,20 +454,45 @@ private fun FolderGridCard(
                     cornerRadius = 10,
                     iconSize = 40
                 )
-                // 右下角三点菜单
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(4.dp)
-                ) {
-                    com.rinplayer.app.ui.components.HapticIconButton(
-                        onClick = { showMenu = true },
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = folder.displayTitle,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.folder_audio_count, folder.audioCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                // 卡片右下角横向三点胶囊按钮（与"x个音频"对齐，底部阴影为横向胶囊状）
+                Box {
+                    Box(
                         modifier = Modifier
-                            .size(28.dp)
-                            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .shadow(
+                                elevation = 3.dp,
+                                shape = RoundedCornerShape(percent = 50),
+                                clip = false,
+                                ambientColor = Color.Black.copy(alpha = 0.4f),
+                                spotColor = Color.Black.copy(alpha = 0.4f)
+                            )
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .clickable {
+                                context.performHapticFeedback()
+                                showMenu = true
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.MoreVert,
+                            imageVector = Icons.Filled.MoreHoriz,
                             contentDescription = stringResource(R.string.list_more),
                             tint = Color.White,
                             modifier = Modifier.size(16.dp)
@@ -479,18 +505,6 @@ private fun FolderGridCard(
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = folder.displayTitle,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = stringResource(R.string.folder_audio_count, folder.audioCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
