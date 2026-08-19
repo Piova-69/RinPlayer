@@ -35,11 +35,14 @@ import com.rinplayer.app.ui.settings.page.themeSettingsContent
 
 /**
  * 设置页（照搬示例：首页分组卡片 + AnimatedContent 详情切换）。
- * 首页标题右侧为明暗一键切换按钮（M-U4 接入）。
+ * 首页标题右侧为明暗一键切换按钮。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(
+    isDarkTheme: Boolean = false,
+    onThemeToggleRequest: (androidx.compose.ui.geometry.Offset, Float) -> Unit = { _, _ -> }
+) {
     var activeSettingsPage by remember { mutableStateOf<RinSettingsPage?>(null) }
     val homeListState = rememberLazyListState()
     val homeTopAppBarState = rememberTopAppBarState()
@@ -61,6 +64,10 @@ fun SettingsScreen() {
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(stringResource(com.rinplayer.app.R.string.settings_title))
+                        ThemeModeActionButton(
+                            isDarkTheme = isDarkTheme,
+                            onToggleRequest = onThemeToggleRequest
+                        )
                     }
                 }
             ) {

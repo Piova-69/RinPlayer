@@ -81,7 +81,6 @@ private fun ThemeColorSection() {
     val seedColor by settings.seedColorFlow.collectAsState(initial = "1B5E20")
 
     var showSeedDialog by remember { mutableStateOf(false) }
-    var seedInput by remember { mutableStateOf(seedColor) }
 
     MiuixSettingsSectionCard {
         SettingsListItem(
@@ -98,7 +97,6 @@ private fun ThemeColorSection() {
             title = stringResource(R.string.setting_seed_color),
             subtitle = stringResource(R.string.setting_seed_color_desc),
             onClick = {
-                seedInput = seedColor
                 showSeedDialog = true
             },
             leadingContent = {
@@ -121,29 +119,11 @@ private fun ThemeColorSection() {
     }
 
     if (showSeedDialog) {
-        MiuixSettingsDialog(
-            onDismissRequest = { showSeedDialog = false },
-            confirmButton = {
-                MiuixSettingsTextButton(
-                    onClick = {
-                        val cleaned = seedInput.removePrefix("#").trim()
-                        if (cleaned.matches(Regex("^[0-9a-fA-F]{6}$"))) {
-                            scope.launch { settings.setSeedColor(cleaned) }
-                            showSeedDialog = false
-                        }
-                    }
-                ) {
-                    Text(stringResource(R.string.action_confirm))
-                }
-            },
-            title = { Text(stringResource(R.string.setting_seed_color)) },
-            text = {
-                MiuixSettingsTextField(
-                    value = seedInput,
-                    onValueChange = { seedInput = it },
-                    placeholder = { Text(stringResource(R.string.setting_seed_color_hint)) },
-                    singleLine = true
-                )
+        ColorPickerDialog(
+            currentHex = seedColor,
+            onDismiss = { showSeedDialog = false },
+            onColorSelected = { hex ->
+                scope.launch { settings.setSeedColor(hex) }
             }
         )
     }

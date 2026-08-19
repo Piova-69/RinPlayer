@@ -121,6 +121,15 @@
     <string name="diag_export">导出当前日志</string>
     <string name="diag_export_desc">将日志导出为文本文件</string>
 
+    <!-- 取色器 -->
+    <string name="color_hue">色相</string>
+    <string name="color_saturation">饱和度</string>
+    <string name="color_value">明度</string>
+    <string name="color_picker_title">选择颜色</string>
+    <string name="color_apply">应用颜色</string>
+    <string name="settings_theme_toggle_light">切换到亮色模式</string>
+    <string name="settings_theme_toggle_dark">切换到深色模式</string>
+
     <!-- 主题设置 -->
     <string name="setting_follow_system_dark">跟随系统深色模式</string>
     <string name="setting_follow_system_dark_desc">自动跟随系统明暗切换</string>

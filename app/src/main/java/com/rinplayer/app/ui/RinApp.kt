@@ -3,7 +3,6 @@ package com.rinplayer.app.ui
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,8 +14,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -24,7 +23,6 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -34,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,7 +40,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -55,6 +57,7 @@ import androidx.navigation.navArgument
 import com.rinplayer.app.AppContainer
 import com.rinplayer.app.core.player.PlayerManager
 import com.rinplayer.app.R
+import com.rinplayer.app.ui.components.ThemeRevealOverlay
 import com.rinplayer.app.ui.home.HomeScreen
 import com.rinplayer.app.ui.library.FolderDetailScreen
 import com.rinplayer.app.ui.navigation.Destinations
@@ -74,6 +77,7 @@ import dev.chrisbanes.haze.HazeDefaults
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 @Composable
 fun RinApp() {
@@ -89,8 +93,54 @@ fun RinApp() {
 
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
 
-    // 封面种子色：正在播放且有封面时，用封面主色作为播放页主题种子
+    // 主题切换 reveal 动画状态（照搬示例 requestThemeModeChange）
     val scope = rememberCoroutineScope()
+    var themeRevealSnapshot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var themeRevealOriginWindow by remember { mutableStateOf<Offset?>(null) }
+    var themeRevealStartRadiusPx by remember { mutableFloatStateOf(0f) }
+    var themeRevealFallbackColorArgb by remember { mutableStateOf<Int?>(null) }
+    var themeRevealCaptureInFlight by remember { mutableStateOf(false) }
+    val systemDark = isSystemInDarkTheme()
+    val isDark = when {
+        forceDark -> true
+        followSystemDark -> systemDark
+        else -> false
+    }
+    val currentThemeBackgroundArgb = MaterialTheme.colorScheme.background.toArgb()
+
+    fun requestThemeToggle(originInWindow: Offset, startRadiusPx: Float) {
+        if (themeRevealCaptureInFlight || themeRevealOriginWindow != null) return
+        val targetDark = !isDark
+        themeRevealCaptureInFlight = true
+        val activity = context as? android.app.Activity
+        val captureView = activity?.window?.decorView?.rootView ?: android.view.View(context)
+        scope.launch {
+            awaitStableDraw(captureView)
+            val snapshot = runCatching {
+                captureThemeRevealSnapshot(activity, captureView)
+            }.getOrNull()
+            themeRevealCaptureInFlight = false
+            themeRevealSnapshot = snapshot
+            themeRevealFallbackColorArgb = currentThemeBackgroundArgb
+            themeRevealOriginWindow = originInWindow
+            themeRevealStartRadiusPx = startRadiusPx.coerceAtLeast(1f)
+            if (targetDark) {
+                settingsRepo.setForceDark(true)
+            } else {
+                settingsRepo.setForceDark(false)
+                settingsRepo.setFollowSystemDark(false)
+            }
+        }
+    }
+
+    fun clearThemeRevealState() {
+        themeRevealSnapshot = null
+        themeRevealOriginWindow = null
+        themeRevealStartRadiusPx = 0f
+        themeRevealFallbackColorArgb = null
+    }
+
+    // 封面种子色：正在播放且有封面时，用封面主色作为播放页主题种子
     val currentSongByCover by PlayerManager.currentSong.collectAsState()
     var coverSeedHex by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(currentSongByCover?.uri) {
@@ -120,138 +170,154 @@ fun RinApp() {
         dynamicColor = dynamicColor,
         seedColorHex = seedColor
     ) {
-        // 迷你播放器可见时预留高度（照搬示例 LocalMiniPlayerHeight）
-        val miniPlayerVisible = PlayerManager.currentSong.collectAsState().value != null && !showNowPlaying
-        val reservedMiniPlayerHeight = if (miniPlayerVisible) MiniPlayerDefaults.Height else 0.dp
-        CompositionLocalProvider(LocalMiniPlayerHeight provides reservedMiniPlayerHeight) {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = {
-                if (isBottomTab && !showNowPlaying) {
-                    BottomBar(
-                        currentDestination = currentDestination,
-                        onSelect = { dest ->
-                            navController.navigate(dest.route) {
-                                popUpTo(Destinations.Home.route) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        hazeState = hazeState
-                    )
-                }
-            }
-        ) { innerPadding ->
-            Box(modifier = Modifier.fillMaxSize()) {
-                NavHost(
-                    navController = navController,
-                    startDestination = Destinations.Home.route,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .haze(
-                            hazeState,
-                            HazeStyle(
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0f),
-                                blurRadius = 24.dp,
-                                noiseFactor = HazeDefaults.noiseFactor
+        Box(modifier = Modifier.fillMaxSize()) {
+            // 迷你播放器可见时预留高度（照搬示例 LocalMiniPlayerHeight）
+            val miniPlayerVisible = PlayerManager.currentSong.collectAsState().value != null && !showNowPlaying
+            val reservedMiniPlayerHeight = if (miniPlayerVisible) MiniPlayerDefaults.Height else 0.dp
+            CompositionLocalProvider(LocalMiniPlayerHeight provides reservedMiniPlayerHeight) {
+                Scaffold(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    bottomBar = {
+                        if (isBottomTab && !showNowPlaying) {
+                            BottomBar(
+                                currentDestination = currentDestination,
+                                onSelect = { dest ->
+                                    navController.navigate(dest.route) {
+                                        popUpTo(Destinations.Home.route) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                hazeState = hazeState
                             )
-                        )
-                ) {
-                    composable(Destinations.Home.route) {
-                        HomeScreen(
-                            onOpenFolder = { folderId ->
-                                navController.navigate(Destinations.FolderDetail.createRoute(folderId))
-                            },
-                            onOpenFavorites = { navController.navigate(Destinations.Favorites.route) },
-                            onOpenRecent = { navController.navigate(Destinations.Recent.route) },
-                            onOpenPlaylists = { navController.navigate(Destinations.Playlists.route) },
-                            onOpenPlayer = { showNowPlaying = true },
-                            onResumePlayback = {
-                                showNowPlaying = true
+                        }
+                    }
+                ) { innerPadding ->
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = Destinations.Home.route,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                                .haze(
+                                    hazeState,
+                                    HazeStyle(
+                                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0f),
+                                        blurRadius = 24.dp,
+                                        noiseFactor = HazeDefaults.noiseFactor
+                                    )
+                                )
+                        ) {
+                            composable(Destinations.Home.route) {
+                                HomeScreen(
+                                    onOpenFolder = { folderId ->
+                                        navController.navigate(Destinations.FolderDetail.createRoute(folderId))
+                                    },
+                                    onOpenFavorites = { navController.navigate(Destinations.Favorites.route) },
+                                    onOpenRecent = { navController.navigate(Destinations.Recent.route) },
+                                    onOpenPlaylists = { navController.navigate(Destinations.Playlists.route) },
+                                    onOpenPlayer = { showNowPlaying = true },
+                                    onResumePlayback = {
+                                        showNowPlaying = true
+                                    }
+                                )
                             }
-                        )
-                    }
-                    composable(Destinations.Settings.route) {
-                        SettingsScreen()
-                    }
-                    composable(
-                        route = Destinations.FolderDetail.route,
-                        arguments = listOf(navArgument("folderId") { type = androidx.navigation.NavType.LongType })
-                    ) { entry ->
-                        val folderId = entry.arguments?.getLong("folderId") ?: 0L
-                        FolderDetailScreen(
-                            folderId = folderId,
-                            onBack = { navController.popBackStack() },
-                            onOpenPlayer = { showNowPlaying = true }
-                        )
-                    }
-                    composable(Destinations.Favorites.route) {
-                        FavoritesScreen(
-                            onBack = { navController.popBackStack() },
-                            onOpenPlayer = { showNowPlaying = true }
-                        )
-                    }
-                    composable(Destinations.Recent.route) {
-                        RecentScreen(
-                            onBack = { navController.popBackStack() },
-                            onOpenPlayer = { showNowPlaying = true }
-                        )
-                    }
-                    composable(Destinations.Playlists.route) {
-                        PlaylistsScreen(
-                            onBack = { navController.popBackStack() },
-                            onOpenPlaylist = { id -> navController.navigate(Destinations.PlaylistDetail.createRoute(id)) }
-                        )
-                    }
-                    composable(
-                        route = Destinations.PlaylistDetail.route,
-                        arguments = listOf(navArgument("playlistId") { type = androidx.navigation.NavType.LongType })
-                    ) { entry ->
-                        val playlistId = entry.arguments?.getLong("playlistId") ?: 0L
-                        PlaylistDetailScreen(
-                            playlistId = playlistId,
-                            onBack = { navController.popBackStack() },
-                            onOpenPlayer = { showNowPlaying = true }
-                        )
+                            composable(Destinations.Settings.route) {
+                                SettingsScreen(
+                                    isDarkTheme = isDark,
+                                    onThemeToggleRequest = ::requestThemeToggle
+                                )
+                            }
+                            composable(
+                                route = Destinations.FolderDetail.route,
+                                arguments = listOf(navArgument("folderId") { type = androidx.navigation.NavType.LongType })
+                            ) { entry ->
+                                val folderId = entry.arguments?.getLong("folderId") ?: 0L
+                                FolderDetailScreen(
+                                    folderId = folderId,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenPlayer = { showNowPlaying = true }
+                                )
+                            }
+                            composable(Destinations.Favorites.route) {
+                                FavoritesScreen(
+                                    onBack = { navController.popBackStack() },
+                                    onOpenPlayer = { showNowPlaying = true }
+                                )
+                            }
+                            composable(Destinations.Recent.route) {
+                                RecentScreen(
+                                    onBack = { navController.popBackStack() },
+                                    onOpenPlayer = { showNowPlaying = true }
+                                )
+                            }
+                            composable(Destinations.Playlists.route) {
+                                PlaylistsScreen(
+                                    onBack = { navController.popBackStack() },
+                                    onOpenPlaylist = { id -> navController.navigate(Destinations.PlaylistDetail.createRoute(id)) }
+                                )
+                            }
+                            composable(
+                                route = Destinations.PlaylistDetail.route,
+                                arguments = listOf(navArgument("playlistId") { type = androidx.navigation.NavType.LongType })
+                            ) { entry ->
+                                val playlistId = entry.arguments?.getLong("playlistId") ?: 0L
+                                PlaylistDetailScreen(
+                                    playlistId = playlistId,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenPlayer = { showNowPlaying = true }
+                                )
+                            }
+                        }
+
+                        // Mini player（照搬示例：底部对齐 + 滑入滑出）
+                        AnimatedVisibility(
+                            visible = PlayerManager.currentSong.collectAsState().value != null && !showNowPlaying,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(bottom = innerPadding.calculateBottomPadding()),
+                            enter = slideInVertically(tween(220, easing = FastOutSlowInEasing), initialOffsetY = { it / 2 }) + fadeIn(tween(180)),
+                            exit = slideOutVertically(tween(180, easing = FastOutSlowInEasing), targetOffsetY = { it / 2 }) + fadeOut(tween(120))
+                        ) {
+                            MiniPlayer(
+                                onExpand = { showNowPlaying = true },
+                                hazeState = hazeState
+                            )
+                        }
                     }
                 }
+            } // CompositionLocalProvider
 
-                // Mini player（照搬示例：底部对齐 + 滑入滑出）
-                AnimatedVisibility(
-                    visible = PlayerManager.currentSong.collectAsState().value != null && !showNowPlaying,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(bottom = innerPadding.calculateBottomPadding()),
-                    enter = slideInVertically(tween(220, easing = FastOutSlowInEasing), initialOffsetY = { it / 2 }) + fadeIn(tween(180)),
-                    exit = slideOutVertically(tween(180, easing = FastOutSlowInEasing), targetOffsetY = { it / 2 }) + fadeOut(tween(120))
+            // 全屏播放页（强制深色 + 封面种子色 双层主题）
+            AnimatedVisibility(
+                visible = showNowPlaying,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut()
+            ) {
+                RinTheme(
+                    followSystemDark = false,
+                    forceDark = true,
+                    dynamicColor = dynamicColor && coverSeedHex == null,
+                    seedColorHex = playerSeedHex
                 ) {
-                    MiniPlayer(
-                        onExpand = { showNowPlaying = true },
-                        hazeState = hazeState
+                    PlayerScreen(
+                        onClose = { showNowPlaying = false }
                     )
                 }
             }
-        }
-        } // CompositionLocalProvider
 
-        // 全屏播放页（强制深色 + 封面种子色 双层主题）
-        AnimatedVisibility(
-            visible = showNowPlaying,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut()
-        ) {
-            RinTheme(
-                followSystemDark = false,
-                forceDark = true,
-                dynamicColor = false,
-                seedColorHex = playerSeedHex
-            ) {
-                PlayerScreen(
-                    onClose = { showNowPlaying = false }
+            // 主题切换圆形揭示动画覆盖层（最上层）
+            themeRevealOriginWindow?.let { origin ->
+                ThemeRevealOverlay(
+                    snapshot = themeRevealSnapshot,
+                    fallbackColor = themeRevealFallbackColorArgb?.let(::Color) ?: Color.Black,
+                    originInWindow = origin,
+                    startRadiusPx = themeRevealStartRadiusPx,
+                    onFinished = { clearThemeRevealState() }
                 )
             }
-        }
+        } // Box
     }
 }
 
@@ -290,5 +356,151 @@ private fun BottomBar(
                 )
             )
         }
+    }
+}
+
+// ---- 主题切换 reveal 截屏工具（照搬示例 NeriApp） ----
+
+private const val THEME_REVEAL_SNAPSHOT_MAX_DIMENSION_PX = 1080
+private const val THEME_REVEAL_STABLE_DRAW_PASSES = 1
+private val THEME_REVEAL_SNAPSHOT_CONFIG = android.graphics.Bitmap.Config.RGB_565
+
+private data class ThemeRevealSnapshotDimensions(
+    val width: Int,
+    val height: Int
+)
+
+private fun resolveThemeRevealSnapshotDimensions(
+    width: Int,
+    height: Int,
+    maxDimensionPx: Int = THEME_REVEAL_SNAPSHOT_MAX_DIMENSION_PX
+): ThemeRevealSnapshotDimensions {
+    val safeWidth = width.coerceAtLeast(1)
+    val safeHeight = height.coerceAtLeast(1)
+    val maxDimension = maxOf(safeWidth, safeHeight)
+    val downsampleRatio = (maxDimension.toFloat() / maxDimensionPx)
+        .coerceAtLeast(1f)
+    return ThemeRevealSnapshotDimensions(
+        width = (safeWidth / downsampleRatio).roundToInt().coerceAtLeast(1),
+        height = (safeHeight / downsampleRatio).roundToInt().coerceAtLeast(1)
+    )
+}
+
+private fun android.view.View.drawScaledThemeRevealBitmap(): android.graphics.Bitmap? {
+    if (width <= 0 || height <= 0) {
+        return null
+    }
+    val snapshotDimensions = resolveThemeRevealSnapshotDimensions(
+        width = width,
+        height = height
+    )
+    return runCatching {
+        androidx.core.graphics.createBitmap(
+            snapshotDimensions.width,
+            snapshotDimensions.height,
+            THEME_REVEAL_SNAPSHOT_CONFIG
+        ).also { bitmap ->
+            val canvas = android.graphics.Canvas(bitmap)
+            canvas.scale(
+                snapshotDimensions.width.toFloat() / width.toFloat(),
+                snapshotDimensions.height.toFloat() / height.toFloat()
+            )
+            draw(canvas)
+        }
+    }.getOrNull()
+}
+
+private suspend fun captureThemeRevealSnapshot(
+    activity: android.app.Activity?,
+    fallbackView: android.view.View
+): androidx.compose.ui.graphics.ImageBitmap? {
+    val windowBitmap = activity?.let { currentActivity ->
+        kotlinx.coroutines.suspendCancellableCoroutine<android.graphics.Bitmap?> { continuation ->
+            val decorView = currentActivity.window.decorView
+            if (decorView.width <= 0 || decorView.height <= 0) {
+                continuation.resumeWith(Result.success(null))
+                return@suspendCancellableCoroutine
+            }
+
+            val snapshotDimensions = resolveThemeRevealSnapshotDimensions(
+                width = decorView.width,
+                height = decorView.height
+            )
+            val bitmap = androidx.core.graphics.createBitmap(
+                snapshotDimensions.width,
+                snapshotDimensions.height,
+                THEME_REVEAL_SNAPSHOT_CONFIG
+            )
+
+            android.view.PixelCopy.request(
+                currentActivity.window,
+                bitmap,
+                { result ->
+                    continuation.resumeWith(Result.success(if (result == android.view.PixelCopy.SUCCESS) bitmap else null))
+                },
+                android.os.Handler(android.os.Looper.getMainLooper())
+            )
+        }
+    }
+
+    return windowBitmap?.asImageBitmap() ?: captureThemeRevealFallbackSnapshot(fallbackView)
+}
+
+private suspend fun captureThemeRevealFallbackSnapshot(view: android.view.View): androidx.compose.ui.graphics.ImageBitmap? {
+    return withContext(Dispatchers.Main.immediate) {
+        runCatching {
+            if (view.width > 0 && view.height > 0) {
+                view.drawScaledThemeRevealBitmap()?.asImageBitmap()
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+}
+
+private suspend fun awaitNextDraw(view: android.view.View) {
+    if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) {
+        return
+    }
+
+    kotlinx.coroutines.withTimeoutOrNull(120L) {
+        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+            val observer = view.viewTreeObserver
+            var handled = false
+            val drawListener = object : android.view.ViewTreeObserver.OnDrawListener {
+                override fun onDraw() {
+                    if (handled) return
+                    handled = true
+                    view.post {
+                        if (observer.isAlive) {
+                            observer.removeOnDrawListener(this)
+                        }
+                        if (continuation.isActive) {
+                            continuation.resumeWith(Result.success(Unit))
+                        }
+                    }
+                }
+            }
+
+            observer.addOnDrawListener(drawListener)
+            continuation.invokeOnCancellation { _ ->
+                if (handled) {
+                    return@invokeOnCancellation
+                }
+                handled = true
+                view.post {
+                    if (observer.isAlive) {
+                        observer.removeOnDrawListener(drawListener)
+                    }
+                }
+            }
+            view.invalidate()
+        }
+    }
+}
+
+private suspend fun awaitStableDraw(view: android.view.View) {
+    repeat(THEME_REVEAL_STABLE_DRAW_PASSES) {
+        awaitNextDraw(view)
     }
 }
