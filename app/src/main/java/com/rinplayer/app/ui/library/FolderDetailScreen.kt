@@ -93,7 +93,8 @@ fun FolderDetailScreen(
                             com.rinplayer.app.ui.components.FolderMenu(
                                 folder = folder!!,
                                 expanded = showMenu,
-                                onDismiss = { showMenu = false }
+                                onDismiss = { showMenu = false },
+                                onDeleted = onBack
                             )
                         }
                     }

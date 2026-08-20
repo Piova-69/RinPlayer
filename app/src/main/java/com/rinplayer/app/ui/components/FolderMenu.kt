@@ -3,8 +3,11 @@ package com.rinplayer.app.ui.components
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,8 +15,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.rinplayer.app.AppContainer
 import com.rinplayer.app.R
 import com.rinplayer.app.domain.model.Folder
@@ -26,18 +31,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 文件夹操作三点菜单：重命名（仅应用内）+ 更换封面。
+ * 文件夹操作三点菜单：重命名（仅应用内）+ 更换封面 + 删除（仅应用内）。
  */
 @Composable
 fun FolderMenu(
     folder: Folder,
     expanded: Boolean,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onDeleted: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showRename by remember { mutableStateOf(false) }
     var renameInput by remember { mutableStateOf(folder.displayTitle) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     val coverPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -76,6 +83,13 @@ fun FolderMenu(
                 )
             }
         )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.action_delete)) },
+            onClick = {
+                showDeleteConfirm = true
+                onDismiss()
+            }
+        )
     }
 
     if (showRename) {
@@ -103,6 +117,50 @@ fun FolderMenu(
                     onValueChange = { renameInput = it },
                     singleLine = true
                 )
+            }
+        )
+    }
+
+    if (showDeleteConfirm) {
+        MiuixSettingsDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            confirmButton = {
+                MiuixSettingsTextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        scope.launch {
+                            val entity = com.rinplayer.app.data.db.entity.FolderEntity(
+                                id = folder.id,
+                                rootUri = folder.rootUri,
+                                displayName = folder.displayName,
+                                grantedAt = folder.grantedAt
+                            )
+                            AppContainer.folderRepository.removeFolder(entity)
+                            onDeleted()
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                MiuixSettingsTextButton(
+                    onClick = { showDeleteConfirm = false }
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+            title = { Text(stringResource(R.string.folder_delete_title)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.folder_delete_confirm))
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.folder_delete_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         )
     }

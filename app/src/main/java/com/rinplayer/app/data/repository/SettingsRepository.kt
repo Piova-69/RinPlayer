@@ -22,6 +22,7 @@ private object Keys {
     val FORCE_DARK = booleanPreferencesKey("force_dark")
     val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
     val SEED_COLOR = stringPreferencesKey("seed_color")
+    val PALETTE_STYLE = stringPreferencesKey("palette_style")
 
     // 字幕
     val SUBTITLE_ENABLED = booleanPreferencesKey("subtitle_enabled")
@@ -78,6 +79,8 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.data.map { it[Keys.DYNAMIC_COLOR] ?: true }
     val seedColorFlow: Flow<String> =
         context.dataStore.data.map { it[Keys.SEED_COLOR] ?: DEFAULT_SEED_COLOR }
+    val paletteStyleFlow: Flow<String> =
+        context.dataStore.data.map { it[Keys.PALETTE_STYLE] ?: DEFAULT_PALETTE_STYLE }
 
     val subtitleEnabledFlow: Flow<Boolean> =
         context.dataStore.data.map { it[Keys.SUBTITLE_ENABLED] ?: true }
@@ -148,6 +151,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setForceDark(v: Boolean) = context.dataStore.edit { it[Keys.FORCE_DARK] = v }
     suspend fun setDynamicColor(v: Boolean) = context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = v }
     suspend fun setSeedColor(v: String) = context.dataStore.edit { it[Keys.SEED_COLOR] = v }
+    suspend fun setPaletteStyle(v: String) = context.dataStore.edit { it[Keys.PALETTE_STYLE] = v }
     suspend fun setSubtitleEnabled(v: Boolean) = context.dataStore.edit { it[Keys.SUBTITLE_ENABLED] = v }
     suspend fun setSubtitleFontScale(v: Float) = context.dataStore.edit { it[Keys.SUBTITLE_FONT_SCALE] = v }
     suspend fun setSubtitleTextColor(v: String) = context.dataStore.edit { it[Keys.SUBTITLE_TEXT_COLOR] = v }
@@ -193,6 +197,7 @@ class SettingsRepository(private val context: Context) {
 
     companion object {
         const val DEFAULT_SEED_COLOR = "1B5E20"
+        const val DEFAULT_PALETTE_STYLE = "TonalSpot"
         const val DEFAULT_SUBTITLE_COLOR = "#FFFFFF"
         val DEFAULT_SCAN_PATTERNS = setOf("{name}.lrc", "{name}.vtt", "{name}.txt", "{name}.wav.lrc", "{name}.zh.lrc")
     }

@@ -92,6 +92,9 @@
     <string name="list_favorite_added">已收藏</string>
     <string name="list_favorite_removed">已取消收藏</string>
     <string name="list_more">更多</string>
+    <string name="folder_delete_title">删除文件夹</string>
+    <string name="folder_delete_confirm">确定要删除吗？</string>
+    <string name="folder_delete_note">这只会删除软件内的文件夹，不会影响到原始文件。</string>
 
     <!-- 设置 -->
     <string name="settings_title">设置</string>
@@ -136,12 +139,28 @@
     <string name="setting_follow_system_dark_desc">自动跟随系统明暗切换</string>
     <string name="setting_force_dark">强制深色模式</string>
     <string name="setting_force_dark_desc">始终使用深色主题</string>
-    <string name="setting_dynamic_color">动态取色</string>
-    <string name="setting_dynamic_color_desc">从壁纸或封面提取主题色</string>
+    <string name="setting_dynamic_color">跟随封面取主题色</string>
+    <string name="setting_dynamic_color_desc">从当前播放曲目封面提取主题色，无封面时回退到手动选择的主题色</string>
     <string name="setting_seed_color">主题色</string>
     <string name="setting_seed_color_desc">自定义主题种子色</string>
     <string name="setting_seed_color_hint">输入十六进制颜色值，例如 1B5E20</string>
     <string name="setting_seed_color_invalid">颜色格式无效</string>
+
+    <!-- 主题：色彩风格（照搬示例项目） -->
+    <string name="setting_palette_style">色彩风格</string>
+    <string name="setting_palette_style_desc">通过 Material Kolor 生成配色，可切换多种取色方式</string>
+    <string name="setting_palette_style_tonal_spot">默认色调</string>
+    <string name="setting_palette_style_tonal_spot_desc">沿用 Android 默认配色，柔和易读</string>
+    <string name="setting_palette_style_neutral">中性色</string>
+    <string name="setting_palette_style_neutral_desc">低饱和度，克制高级</string>
+    <string name="setting_palette_style_vibrant">鲜艳</string>
+    <string name="setting_palette_style_vibrant_desc">色彩饱满鲜明，突出个性</string>
+    <string name="setting_palette_style_expressive">表现力</string>
+    <string name="setting_palette_style_expressive_desc">色彩表现力强，生动有张力</string>
+    <string name="setting_palette_style_monochrome">单色</string>
+    <string name="setting_palette_style_monochrome_desc">经典黑白灰，极简风格</string>
+    <string name="setting_palette_style_fidelity">高保真</string>
+    <string name="setting_palette_style_fidelity_desc">忠实还原所选颜色的本真</string>
 
     <!-- 通用设置 -->
     <string name="setting_default_scan_path">默认扫描路径</string>

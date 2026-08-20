@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
 import com.rinplayer.app.AppContainer
 import com.rinplayer.app.R
+import com.rinplayer.app.ui.settings.miuix.MiuixSettingsChoiceRow
 import com.rinplayer.app.ui.settings.miuix.MiuixSettingsDialog
 import com.rinplayer.app.ui.settings.miuix.MiuixSettingsSectionCard
 import com.rinplayer.app.ui.settings.miuix.MiuixSettingsSwitch
@@ -39,6 +40,9 @@ fun LazyListScope.themeSettingsContent() {
     }
     item(key = "theme_color") {
         ThemeColorSection()
+    }
+    item(key = "theme_palette_style") {
+        ThemePaletteStyleSection()
     }
 }
 
@@ -126,5 +130,38 @@ private fun ThemeColorSection() {
                 scope.launch { settings.setSeedColor(hex) }
             }
         )
+    }
+}
+
+/** 色彩风格选择（照搬示例 ThemePaletteStyleSelector：Material Kolor 多种取色方式） */
+@Composable
+private fun ThemePaletteStyleSection() {
+    val scope = rememberCoroutineScope()
+    val settings = AppContainer.settingsRepository
+    val paletteStyle by settings.paletteStyleFlow.collectAsState(initial = "TonalSpot")
+
+    val options = listOf(
+        Triple("TonalSpot", R.string.setting_palette_style_tonal_spot, R.string.setting_palette_style_tonal_spot_desc),
+        Triple("Neutral", R.string.setting_palette_style_neutral, R.string.setting_palette_style_neutral_desc),
+        Triple("Vibrant", R.string.setting_palette_style_vibrant, R.string.setting_palette_style_vibrant_desc),
+        Triple("Expressive", R.string.setting_palette_style_expressive, R.string.setting_palette_style_expressive_desc),
+        Triple("Monochrome", R.string.setting_palette_style_monochrome, R.string.setting_palette_style_monochrome_desc),
+        Triple("Fidelity", R.string.setting_palette_style_fidelity, R.string.setting_palette_style_fidelity_desc)
+    )
+
+    MiuixSettingsSectionCard {
+        SettingsSectionTitle(stringResource(R.string.setting_palette_style))
+        SettingsListItem(
+            title = stringResource(R.string.setting_palette_style_desc),
+            subtitle = null
+        )
+        options.forEach { (value, titleRes, descRes) ->
+            MiuixSettingsChoiceRow(
+                title = stringResource(titleRes),
+                subtitle = stringResource(descRes),
+                selected = paletteStyle == value,
+                onClick = { scope.launch { settings.setPaletteStyle(value) } }
+            )
+        }
     }
 }

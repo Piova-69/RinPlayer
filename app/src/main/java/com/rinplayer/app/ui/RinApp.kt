@@ -91,6 +91,11 @@ fun RinApp() {
     val forceDark by settingsRepo.forceDarkFlow.collectAsState(initial = false)
     val dynamicColor by settingsRepo.dynamicColorFlow.collectAsState(initial = true)
     val seedColor by settingsRepo.seedColorFlow.collectAsState(initial = "1B5E20")
+    val paletteStyleValue by settingsRepo.paletteStyleFlow.collectAsState(initial = "TonalSpot")
+    val paletteStyle = remember(paletteStyleValue) {
+        runCatching { com.materialkolor.PaletteStyle.valueOf(paletteStyleValue) }
+            .getOrDefault(com.materialkolor.PaletteStyle.TonalSpot)
+    }
 
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
 
@@ -153,7 +158,8 @@ fun RinApp() {
         themeRevealFallbackColorArgb = null
     }
 
-    // 封面种子色：正在播放且有封面时，用封面主色作为播放页主题种子
+    // 封面种子色：跟随封面取主题色开启时，用当前曲目封面主色作为全局主题种子；
+    // 无封面或未开启时回退到手动选定的主题色（照搬示例 effectiveSeedHex 逻辑）
     val currentSongByCover by PlayerManager.currentSong.collectAsState()
     var coverSeedHex by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(currentSongByCover?.uri) {
@@ -165,7 +171,7 @@ fun RinApp() {
             }
         }
     }
-    val playerSeedHex = coverSeedHex ?: seedColor
+    val effectiveSeedHex = if (dynamicColor) (coverSeedHex ?: seedColor) else seedColor
     val hazeState = remember { HazeState() }
 
     // 自定义背景
@@ -182,8 +188,9 @@ fun RinApp() {
     RinTheme(
         followSystemDark = followSystemDark,
         forceDark = forceDark,
-        dynamicColor = dynamicColor,
-        seedColorHex = seedColor
+        dynamicColor = false,
+        seedColorHex = effectiveSeedHex,
+        paletteStyle = paletteStyle
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // 自定义背景层（haze 源之一，照搬示例）
@@ -334,8 +341,9 @@ fun RinApp() {
                 RinTheme(
                     followSystemDark = false,
                     forceDark = true,
-                    dynamicColor = dynamicColor && coverSeedHex == null,
-                    seedColorHex = playerSeedHex
+                    dynamicColor = false,
+                    seedColorHex = effectiveSeedHex,
+                    paletteStyle = paletteStyle
                 ) {
                     PlayerScreen(
                         onClose = { showNowPlaying = false }
