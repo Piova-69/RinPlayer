@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -136,10 +137,12 @@ fun PlayerScreen(
         }
     }
 
-    var showSpeedMenu by remember { mutableStateOf(false) }
+var showSpeedMenu by remember { mutableStateOf(false) }
     var showAddSubtitleDialog by remember { mutableStateOf(false) }
     var songToAdd by remember { mutableStateOf<com.rinplayer.app.domain.model.AudioFile?>(null) }
     var showTopMenu by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
+    val sleepTimerState by PlayerManager.sleepTimerManager.timerState.collectAsState()
 
     val subtitlePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -359,17 +362,22 @@ fun PlayerScreen(
             }
             Spacer(Modifier.height(8.dp))
 
-            // 控制按钮行
+// 控制按钮行
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HapticIconButton(onClick = { PlayerManager.setShuffle(!shuffleEnabled) }) {
+                // 循环/随机合并按钮：OFF → 列表循环 → 单曲循环 → 随机 → OFF…
+                HapticIconButton(onClick = { cyclePlaybackMode() }) {
                     Icon(
-                        imageVector = Icons.Outlined.Shuffle,
-                        contentDescription = stringResource(R.string.player_shuffle_on),
-                        tint = if (shuffleEnabled) Color.White else Color.White.copy(alpha = 0.7f)
+                        imageVector = when {
+                            shuffleEnabled -> Icons.Outlined.Shuffle
+                            repeatMode == RepeatMode.ONE -> Icons.Filled.RepeatOne
+                            else -> Icons.Filled.Repeat
+                        },
+                        contentDescription = stringResource(R.string.player_repeat_off),
+                        tint = if (shuffleEnabled || repeatMode != RepeatMode.OFF) Color.White else Color.White.copy(alpha = 0.7f)
                     )
                 }
                 HapticIconButton(onClick = { PlayerManager.previous() }) {
@@ -399,16 +407,34 @@ fun PlayerScreen(
                 HapticIconButton(onClick = { PlayerManager.next() }) {
                     Icon(Icons.Outlined.SkipNext, contentDescription = stringResource(R.string.action_next), modifier = Modifier.size(32.dp), tint = Color.White)
                 }
-                HapticIconButton(onClick = { showSpeedMenu = true }) {
-                    Text(
-                        text = "x${speed}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
-                    )
+                // 倍速按钮 + 上方弹出的菜单
+                Box {
+                    HapticIconButton(onClick = { showSpeedMenu = true }) {
+                        Text(
+                            text = "x${speed}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showSpeedMenu,
+                        onDismissRequest = { showSpeedMenu = false },
+                        offset = androidx.compose.ui.unit.DpOffset(0.dp, (-130).dp)
+                    ) {
+                        listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.player_speed, s.toString())) },
+                                onClick = {
+                                    PlayerManager.setPlaybackSpeed(s)
+                                    showSpeedMenu = false
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
-            // 第二行控制：循环 + 快进快退 + 加入播放列表
+            // 第二行控制：睡眠定时 + 快进快退 + 加入播放列表
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -416,11 +442,11 @@ fun PlayerScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HapticIconButton(onClick = { PlayerManager.cycleRepeatMode() }) {
+                HapticIconButton(onClick = { showSleepTimerDialog = true }) {
                     Icon(
-                        imageVector = if (repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                        contentDescription = stringResource(R.string.player_repeat_off),
-                        tint = if (repeatMode != RepeatMode.OFF) Color.White else Color.White.copy(alpha = 0.7f)
+                        imageVector = Icons.Outlined.Timer,
+                        contentDescription = stringResource(R.string.player_sleep_timer),
+                        tint = if (sleepTimerState.isActive) Color.White else Color.White.copy(alpha = 0.7f)
                     )
                 }
                 HapticIconButton(onClick = { PlayerManager.seekBackward(seekStep) }) {
@@ -438,30 +464,12 @@ fun PlayerScreen(
         }
     }
 
-    // 加入播放列表
+// 加入播放列表
     songToAdd?.let { s ->
         com.rinplayer.app.ui.components.AddToPlaylistDialog(
             song = s,
             onDismiss = { songToAdd = null }
         )
-    }
-
-    // 倍速菜单
-    if (showSpeedMenu) {
-        DropdownMenu(
-            expanded = true,
-            onDismissRequest = { showSpeedMenu = false }
-        ) {
-            listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.player_speed, s.toString())) },
-                    onClick = {
-                        PlayerManager.setPlaybackSpeed(s)
-                        showSpeedMenu = false
-                    }
-                )
-            }
-        }
     }
 
     // 手动添加字幕对话框
@@ -484,11 +492,142 @@ fun PlayerScreen(
                     Text(stringResource(R.string.action_confirm))
                 }
             },
-            dismissButton = {
+dismissButton = {
                 TextButton(onClick = { showAddSubtitleDialog = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
         )
     }
+
+    // 睡眠定时对话框
+    if (showSleepTimerDialog) {
+        SleepTimerDialog(
+            timerState = sleepTimerState,
+            onDismiss = { showSleepTimerDialog = false }
+        )
+    }
+}
+
+/** 循环/随机合并按钮的循环逻辑：OFF → 列表循环 → 单曲循环 → 随机 → OFF… */
+private fun cyclePlaybackMode() {
+    if (PlayerManager.shuffleEnabled.value) {
+        PlayerManager.setShuffle(false)
+        PlayerManager.setRepeatMode(RepeatMode.ALL)
+    } else {
+        when (PlayerManager.repeatMode.value) {
+            RepeatMode.OFF -> PlayerManager.setRepeatMode(RepeatMode.ALL)
+            RepeatMode.ALL -> PlayerManager.setRepeatMode(RepeatMode.ONE)
+            RepeatMode.ONE -> {
+                PlayerManager.setRepeatMode(RepeatMode.ALL)
+                PlayerManager.setShuffle(true)
+            }
+        }
+    }
+}
+
+/** 睡眠定时对话框（倒计时 / 播完当前 / 播完队列 / 取消） */
+@Composable
+private fun SleepTimerDialog(
+    timerState: com.rinplayer.app.core.player.SleepTimerState,
+    onDismiss: () -> Unit
+) {
+    val manager = PlayerManager.sleepTimerManager
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sleep_timer_title)) },
+        text = {
+            Column {
+                if (timerState.isActive) {
+                    Text(
+                        text = when (timerState.mode) {
+                            com.rinplayer.app.core.player.SleepTimerMode.COUNTDOWN ->
+                                stringResource(R.string.sleep_timer_minutes, (timerState.remainingMs / 60000L).toInt())
+                            com.rinplayer.app.core.player.SleepTimerMode.FINISH_CURRENT ->
+                                stringResource(R.string.sleep_timer_finish_current)
+                            com.rinplayer.app.core.player.SleepTimerMode.FINISH_PLAYLIST ->
+                                stringResource(R.string.sleep_timer_finish_playlist)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+                }
+                listOf(15, 30, 45, 60, 90, 120).forEach { minutes ->
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                manager.startCountdown(minutes)
+                                onDismiss()
+                            }
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sleep_timer_minutes, minutes),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            manager.startFinishCurrent()
+                            onDismiss()
+                        }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.sleep_timer_finish_current),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            manager.startFinishPlaylist()
+                            onDismiss()
+                        }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.sleep_timer_finish_playlist),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+                if (timerState.isActive) {
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                manager.cancel()
+                                onDismiss()
+                            }
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sleep_timer_cancel),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close))
+            }
+        }
+    )
 }
