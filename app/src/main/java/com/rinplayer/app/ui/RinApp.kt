@@ -56,6 +56,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.rinplayer.app.AppContainer
+import com.rinplayer.app.AppTheme
 import com.rinplayer.app.core.player.PlayerManager
 import com.rinplayer.app.R
 import com.rinplayer.app.ui.components.ThemeRevealOverlay
@@ -192,6 +193,11 @@ fun RinApp() {
         seedColorHex = effectiveSeedHex,
         paletteStyle = paletteStyle
     ) {
+        // 发布当前主题主色，供悬浮字幕窗等非 Compose 场景使用
+        val currentPrimaryArgb = MaterialTheme.colorScheme.primary.toArgb()
+        SideEffect {
+            AppTheme.setPrimary(currentPrimaryArgb)
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             // 自定义背景层（haze 源之一，照搬示例）
             val backgroundModifier = if (backgroundImageUri == null) {

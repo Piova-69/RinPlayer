@@ -20,6 +20,16 @@ object AppForeground {
     }
 }
 
+/** 当前主题主色（ARGB）。由 RinApp 随主题更新，供悬浮字幕窗等非 Compose 场景取用。 */
+object AppTheme {
+    private val _primaryArgb = MutableStateFlow(0xFF1B5E20.toInt())
+    val primaryArgb: StateFlow<Int> = _primaryArgb.asStateFlow()
+
+    fun setPrimary(argb: Int) {
+        _primaryArgb.value = argb
+    }
+}
+
 class App : Application() {
 
     override fun onCreate() {

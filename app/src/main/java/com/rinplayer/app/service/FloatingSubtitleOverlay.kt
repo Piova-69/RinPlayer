@@ -12,13 +12,19 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.rinplayer.app.AppTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * 悬浮字幕窗：
  * - 拖动柄（左上角）拖动整个窗口
  * - 中间显示当前字幕
- * - 右上角关闭按钮
- * - 回到应用按钮
+ * - 回到应用按钮 + 右上角关闭按钮（加大点击热区）
+ * - 字体颜色跟随当前主题主色
  * 用普通 View 构建（Service 内直接 addView 到 WindowManager）。
  */
 class FloatingSubtitleOverlay(private val context: Context) {
@@ -28,6 +34,9 @@ class FloatingSubtitleOverlay(private val context: Context) {
     private var layoutParams: WindowManager.LayoutParams? = null
 
     private var subtitleTextView: TextView? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private var currentPrimaryArgb: Int = 0xFF1B5E20.toInt()
 
     val isShowing: Boolean get() = rootView != null
 
@@ -38,8 +47,16 @@ class FloatingSubtitleOverlay(private val context: Context) {
             layoutParams = buildLayoutParams().also {
                 windowManager.addView(view, it)
             }
+            // 订阅主题主色变化，实时更新字体颜色
+            scope.launch {
+                AppTheme.primaryArgb.collect { argb ->
+                    currentPrimaryArgb = argb
+                    applyThemeColor()
+                }
+            }
         }
         subtitleTextView?.text = text ?: ""
+        applyThemeColor()
     }
 
     fun updateText(text: String?) {
@@ -47,11 +64,16 @@ class FloatingSubtitleOverlay(private val context: Context) {
     }
 
     fun dismiss() {
+        scope.cancel()
         rootView?.let { view ->
             runCatching { windowManager.removeView(view) }
         }
         rootView = null
         layoutParams = null
+    }
+
+    private fun applyThemeColor() {
+        subtitleTextView?.setTextColor(currentPrimaryArgb)
     }
 
     private fun buildLayoutParams(): WindowManager.LayoutParams {
@@ -75,30 +97,37 @@ class FloatingSubtitleOverlay(private val context: Context) {
         }
     }
 
+    private fun dp(value: Int): Int =
+        (value * context.resources.displayMetrics.density).toInt()
+
     private fun buildView(): LinearLayout {
         val density = context.resources.displayMetrics.density
 
-        // 拖动柄
+        // 拖动柄（加大点击/拖动热区）
         val dragHandle = TextView(context).apply {
             text = "⋮⋮"
             textSize = 16f
             setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, 0)
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(4), dp(8), dp(4))
         }
 
         // 字幕文本
         val subtitle = TextView(context).apply {
             textSize = 16f
-            setTextColor(Color.WHITE)
+            setTextColor(currentPrimaryArgb)
             maxLines = 2
+            gravity = Gravity.CENTER_VERTICAL
         }
         subtitleTextView = subtitle
 
-        // 回到应用按钮
+        // 回到应用按钮（大热区）
         val openButton = TextView(context).apply {
             text = "◉"
-            textSize = 18f
+            textSize = 20f
             setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             setOnClickListener {
                 val intent = Intent(context, com.rinplayer.app.MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -107,22 +136,48 @@ class FloatingSubtitleOverlay(private val context: Context) {
             }
         }
 
-        // 关闭按钮
+        // 关闭按钮（大热区）
         val closeButton = TextView(context).apply {
             text = "✕"
             textSize = 16f
             setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             setOnClickListener { dismiss() }
         }
 
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((16 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
-            addView(dragHandle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = (10 * density).toInt() })
-            addView(subtitle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = (10 * density).toInt() })
-            addView(openButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = (12 * density).toInt() })
-            addView(closeButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            setPadding(dp(8), dp(4), dp(4), dp(4))
+            addView(
+                dragHandle,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6) }
+            )
+            addView(
+                subtitle,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+            )
+            addView(
+                openButton,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(4) }
+            )
+            addView(
+                closeButton,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
         }
 
         val background = GradientDrawable().apply {
