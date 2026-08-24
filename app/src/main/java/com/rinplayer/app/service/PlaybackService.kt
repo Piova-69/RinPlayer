@@ -8,12 +8,23 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.provider.Settings
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.rinplayer.app.AppContainer
+import com.rinplayer.app.AppForeground
 import com.rinplayer.app.R
 import com.rinplayer.app.core.player.BecomingNoisyReceiver
 import com.rinplayer.app.core.player.PlayerManager
+import com.rinplayer.app.subtitle.SubtitleManager
 import com.rinplayer.app.util.DiagLog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 /**
  * 后台播放服务（Media3 MediaSessionService）。
@@ -22,6 +33,8 @@ import com.rinplayer.app.util.DiagLog
  * `startForeground()`，否则抛 `ForegroundServiceDidNotStartInTimeException`（即此前
  * 的长播闪退根因）。Media3 会自动管理前台，但为绝对可靠，我们在 onCreate 里
  * 立即 startForeground 一个占位通知，Media3 随后会用真实媒体通知覆盖它。
+ *
+ * 同时承载悬浮字幕窗：仅在「设置开启悬浮字幕 + 应用在后台 + 当前有字幕」时显示。
  */
 class PlaybackService : MediaSessionService() {
 
@@ -33,6 +46,9 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var noisyReceiver: BecomingNoisyReceiver? = null
     private var foregroundStarted = false
+
+    private val overlayScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var floatingOverlay: FloatingSubtitleOverlay? = null
 
     override fun onCreate() {
         DiagLog.d("Service", "onCreate")
@@ -70,6 +86,44 @@ class PlaybackService : MediaSessionService() {
             noisy.register()
             noisyReceiver = noisy
         }
+
+        observeFloatingSubtitle()
+    }
+
+    /** 悬浮字幕窗：开启 + 后台 + 有字幕 → 显示当前句；否则隐藏。 */
+    private fun observeFloatingSubtitle() {
+        overlayScope.launch {
+            val settingsRepo = AppContainer.settingsRepository
+            combine(
+                settingsRepo.floatingSubtitleEnabledFlow,
+                AppForeground.inForeground,
+                settingsRepo.subtitleDefaultOffsetMsFlow,
+                PlayerManager.positionMs,
+                SubtitleManager.subtitleState
+            ) { enabled, foreground, offsetMs, positionMs, _ ->
+                val show = enabled && !foreground && hasOverlayPermission()
+                val text = if (show) SubtitleManager.currentLineText(positionMs, offsetMs) else null
+                show to text
+            }.distinctUntilChanged().collect { (show, text) ->
+                if (show && text != null) {
+                    if (floatingOverlay == null) {
+                        floatingOverlay = FloatingSubtitleOverlay(this@PlaybackService).also { it.show(text) }
+                    } else {
+                        floatingOverlay?.updateText(text)
+                    }
+                } else {
+                    hideOverlay()
+                }
+            }
+        }
+    }
+
+    private fun hasOverlayPermission(): Boolean =
+        Settings.canDrawOverlays(this)
+
+    private fun hideOverlay() {
+        floatingOverlay?.dismiss()
+        floatingOverlay = null
     }
 
     private fun createChannel() {
@@ -128,6 +182,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         DiagLog.d("Service", "onDestroy")
+        hideOverlay()
+        overlayScope.cancel()
         noisyReceiver?.unregister()
         mediaSession?.release()
         mediaSession = null

@@ -183,6 +183,10 @@
     <!-- 字幕设置 -->
     <string name="setting_subtitle_enabled">启用字幕</string>
     <string name="setting_subtitle_enabled_desc">在播放页显示同步字幕</string>
+    <string name="setting_floating_subtitle">悬浮字幕</string>
+    <string name="setting_floating_subtitle_desc">应用在后台时，以悬浮窗显示当前字幕</string>
+    <string name="setting_floating_subtitle_grant">需要悬浮窗权限</string>
+    <string name="setting_floating_subtitle_grant_desc">点击前往系统设置，允许"显示在其他应用上层"后即可使用</string>
     <string name="setting_subtitle_font_size">字幕字号</string>
     <string name="setting_subtitle_text_color">字幕颜色</string>
     <string name="setting_subtitle_bg_alpha">背景透明度</string>

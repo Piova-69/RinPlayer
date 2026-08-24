@@ -1,5 +1,8 @@
 package com.rinplayer.app.ui.settings.page
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
@@ -16,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Row
@@ -48,13 +52,16 @@ fun LazyListScope.subtitleSettingsContent() {
 @Composable
 private fun SubtitleDisplaySection() {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val settings = AppContainer.settingsRepository
     val enabled by settings.subtitleEnabledFlow.collectAsState(initial = true)
+    val floatingSubtitle by settings.floatingSubtitleEnabledFlow.collectAsState(initial = false)
     val fontScale by settings.subtitleFontScaleFlow.collectAsState(initial = 1f)
     val bgAlpha by settings.subtitleBgAlphaFlow.collectAsState(initial = 0f)
     val position by settings.subtitlePositionFlow.collectAsState(initial = "bottom")
 
     var showPositionDialog by remember { mutableStateOf(false) }
+    val canDrawOverlays = Settings.canDrawOverlays(context)
 
     MiuixSettingsSectionCard {
         SettingsListItem(
@@ -65,6 +72,32 @@ private fun SubtitleDisplaySection() {
                     checked = enabled,
                     onCheckedChange = { scope.launch { settings.setSubtitleEnabled(it) } }
                 )
+            }
+        )
+        SettingsListItem(
+            title = stringResource(R.string.setting_floating_subtitle),
+            subtitle = when {
+                !canDrawOverlays -> stringResource(R.string.setting_floating_subtitle_grant_desc)
+                else -> stringResource(R.string.setting_floating_subtitle_desc)
+            },
+            trailingContent = {
+                if (canDrawOverlays) {
+                    MiuixSettingsSwitch(
+                        checked = floatingSubtitle,
+                        onCheckedChange = { scope.launch { settings.setFloatingSubtitleEnabled(it) } }
+                    )
+                } else {
+                    MiuixSettingsTextButton(onClick = {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                        )
+                    }) {
+                        Text(stringResource(R.string.setting_floating_subtitle_grant))
+                    }
+                }
             }
         )
         SettingsListItem(

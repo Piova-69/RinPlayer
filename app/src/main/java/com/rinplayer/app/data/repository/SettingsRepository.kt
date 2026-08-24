@@ -26,6 +26,7 @@ private object Keys {
 
     // 字幕
     val SUBTITLE_ENABLED = booleanPreferencesKey("subtitle_enabled")
+    val FLOATING_SUBTITLE_ENABLED = booleanPreferencesKey("floating_subtitle_enabled")
     val SUBTITLE_FONT_SCALE = floatPreferencesKey("subtitle_font_scale")
     val SUBTITLE_TEXT_COLOR = stringPreferencesKey("subtitle_text_color")
     val SUBTITLE_BG_ALPHA = floatPreferencesKey("subtitle_bg_alpha")
@@ -84,6 +85,8 @@ class SettingsRepository(private val context: Context) {
 
     val subtitleEnabledFlow: Flow<Boolean> =
         context.dataStore.data.map { it[Keys.SUBTITLE_ENABLED] ?: true }
+    val floatingSubtitleEnabledFlow: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.FLOATING_SUBTITLE_ENABLED] ?: false }
     val subtitleFontScaleFlow: Flow<Float> =
         context.dataStore.data.map { it[Keys.SUBTITLE_FONT_SCALE] ?: 1f }
     val subtitleTextColorFlow: Flow<String> =
@@ -153,6 +156,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setSeedColor(v: String) = context.dataStore.edit { it[Keys.SEED_COLOR] = v }
     suspend fun setPaletteStyle(v: String) = context.dataStore.edit { it[Keys.PALETTE_STYLE] = v }
     suspend fun setSubtitleEnabled(v: Boolean) = context.dataStore.edit { it[Keys.SUBTITLE_ENABLED] = v }
+    suspend fun setFloatingSubtitleEnabled(v: Boolean) = context.dataStore.edit { it[Keys.FLOATING_SUBTITLE_ENABLED] = v }
     suspend fun setSubtitleFontScale(v: Float) = context.dataStore.edit { it[Keys.SUBTITLE_FONT_SCALE] = v }
     suspend fun setSubtitleTextColor(v: String) = context.dataStore.edit { it[Keys.SUBTITLE_TEXT_COLOR] = v }
     suspend fun setSubtitleBgAlpha(v: Float) = context.dataStore.edit { it[Keys.SUBTITLE_BG_ALPHA] = v.coerceIn(0f, 1f) }
