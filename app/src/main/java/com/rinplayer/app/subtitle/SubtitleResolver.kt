@@ -2,10 +2,10 @@ package com.rinplayer.app.subtitle
 
 import android.content.Context
 import android.net.Uri
-import android.provider.DocumentsContract
-import androidx.documentfile.provider.DocumentFile
 import com.rinplayer.app.subtitle.model.SubtitleFormats
 import com.rinplayer.app.subtitle.model.SubtitleLine
+import com.rinplayer.app.util.DiagLog
+import com.rinplayer.app.util.SafScanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -23,12 +23,21 @@ class SubtitleResolver(private val context: Context) {
      */
     suspend fun findMatchingSubtitleUris(
         audioDirUri: Uri,
+        relativeDirPath: String,
         audioFileName: String,
         patterns: List<String>
     ): List<Uri> = withContext(Dispatchers.IO) {
         val matcher = SubtitleFileNameMatcher(patterns)
         val candidates = matcher.candidatesForAudio(audioFileName)
-        val doc = DocumentFile.fromTreeUri(context, audioDirUri) ?: return@withContext emptyList()
+        // 嵌套目录：定位到音频所在的子目录后再列文件；空路径即授权根目录
+        val doc = SafScanner.resolveDirectory(context, audioDirUri, relativeDirPath)
+        if (doc == null) {
+            DiagLog.w(
+                "Subtitle",
+                "resolveDirectory failed root=$audioDirUri relativeDir=$relativeDirPath"
+            )
+            return@withContext emptyList()
+        }
         val available = doc.listFiles()
             .filter { it.isFile }
             .mapNotNull { it.uri }

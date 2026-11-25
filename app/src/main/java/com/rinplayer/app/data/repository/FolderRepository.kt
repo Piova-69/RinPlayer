@@ -26,6 +26,7 @@ class FolderRepository(private val context: Context) {
     private val folderDao = db.folderDao()
     private val audioFileDao = db.audioFileDao()
     private val metaStore = FolderMetaStore(context)
+    private val subtitleSelectionStore = SubtitleSelectionStore(context)
 
     fun observeFolders(): Flow<List<Folder>> =
         combine(
@@ -92,6 +93,7 @@ class FolderRepository(private val context: Context) {
         }
         audioFileDao.deleteByFolder(folder.id)
         folderDao.deleteById(folder.id)
+        runCatching { subtitleSelectionStore.removeByFolder(folder.id) }
     }
 
     /** 递归扫描一个文件夹下的音频文件，并写入数据库。返回扫描到的文件数量。 */

@@ -242,6 +242,15 @@ var showSpeedMenu by remember { mutableStateOf(false) }
                                 showAddSubtitleDialog = true
                             }
                         )
+                        if (subtitleState.isManual) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.player_use_auto_subtitle)) },
+                                onClick = {
+                                    showTopMenu = false
+                                    viewModel.clearManualSelection()
+                                }
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.list_add_to_playlist)) },
                             onClick = {

@@ -8,6 +8,7 @@ import com.rinplayer.app.data.repository.PlaybackPositionRepository
 import com.rinplayer.app.data.repository.PlaylistRepository
 import com.rinplayer.app.data.repository.RecentRepository
 import com.rinplayer.app.data.repository.SettingsRepository
+import com.rinplayer.app.data.repository.SubtitleSelectionStore
 
 /**
  * 简单服务定位器，参考参考项目 AppContainer 模式。
@@ -27,6 +28,8 @@ object AppContainer {
         private set
     lateinit var playbackPositionRepository: PlaybackPositionRepository
         private set
+    lateinit var subtitleSelectionStore: SubtitleSelectionStore
+        private set
 
     fun initialize(appContext: Context) {
         context = appContext.applicationContext
@@ -36,6 +39,7 @@ object AppContainer {
         favoriteRepository = FavoriteRepository(context)
         recentRepository = RecentRepository(context)
         playbackPositionRepository = PlaybackPositionRepository(context)
+        subtitleSelectionStore = SubtitleSelectionStore(context)
     }
 
     fun database(): RinDatabase = RinDatabase.get(context)

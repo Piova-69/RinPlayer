@@ -65,6 +65,28 @@ object SafScanner {
         return docId
     }
 
+    /**
+     * 从授权根目录逐级定位子目录。
+     * [relativeDirPath] 为空表示根目录；任一级不存在或不是目录时返回 null。
+     */
+    fun resolveDirectory(
+        context: Context,
+        rootTreeUri: Uri,
+        relativeDirPath: String
+    ): DocumentFile? {
+        val root = DocumentFile.fromTreeUri(context, rootTreeUri) ?: return null
+        val segments = relativeDirPath
+            .replace('\\', '/')
+            .split('/')
+            .filter { it.isNotBlank() && it != "." && it != ".." }
+        var current: DocumentFile = root
+        for (segment in segments) {
+            if (!current.isDirectory) return null
+            current = current.findFile(segment) ?: return null
+        }
+        return current.takeIf { it.isDirectory }
+    }
+
     fun resolveUriForRelativePath(context: Context, folderUri: Uri, relativePath: String): Uri? {
         val rootDoc = DocumentFile.fromTreeUri(context, folderUri) ?: return null
         var current = rootDoc

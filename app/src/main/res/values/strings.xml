@@ -56,6 +56,7 @@
     <string name="player_now_playing">正在播放</string>
     <string name="player_no_subtitle">未找到字幕</string>
     <string name="player_add_subtitle">手动添加字幕</string>
+    <string name="player_use_auto_subtitle">使用自动匹配字幕</string>
     <string name="player_add_subtitle_hint">从系统文件中选择字幕文件，支持 .vtt、.lrc、.txt 格式</string>
     <string name="player_subtitle_loaded">字幕已加载：%1$s</string>
     <string name="player_subtitle_failed">字幕加载失败</string>

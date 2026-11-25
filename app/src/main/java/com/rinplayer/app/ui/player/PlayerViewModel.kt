@@ -20,6 +20,8 @@ class PlayerViewModel : ViewModel() {
 
     fun loadManual(uri: Uri) = SubtitleManager.loadManual(uri)
 
+    fun clearManualSelection() = SubtitleManager.clearManualSelection()
+
     fun assignTxtTimestampsIfNeeded(durationMs: Long) =
         SubtitleManager.assignTxtTimestampsIfNeeded(durationMs)
 
