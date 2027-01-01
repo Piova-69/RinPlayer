@@ -3,7 +3,12 @@ package com.rinplayer.app.ui.settings.page
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -28,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import com.rinplayer.app.AppContainer
 import com.rinplayer.app.R
+import com.rinplayer.app.ui.components.subtitleColor
 import com.rinplayer.app.ui.settings.miuix.MiuixSettingsDialog
 import com.rinplayer.app.ui.settings.miuix.MiuixSettingsSectionCard
 import com.rinplayer.app.ui.settings.miuix.MiuixSettingsSlider
@@ -57,6 +63,8 @@ private fun SubtitleDisplaySection() {
     val enabled by settings.subtitleEnabledFlow.collectAsState(initial = true)
     val floatingSubtitle by settings.floatingSubtitleEnabledFlow.collectAsState(initial = false)
     val fontScale by settings.subtitleFontScaleFlow.collectAsState(initial = 1f)
+    val textColor by settings.subtitleTextColorFlow.collectAsState(initial = "#FFFFFF")
+    var showColorDialog by remember { mutableStateOf(false) }
     val bgAlpha by settings.subtitleBgAlphaFlow.collectAsState(initial = 0f)
     val position by settings.subtitlePositionFlow.collectAsState(initial = "bottom")
 
@@ -119,6 +127,18 @@ private fun SubtitleDisplaySection() {
             }
         )
         SettingsListItem(
+            title = stringResource(R.string.setting_subtitle_text_color),
+            subtitle = textColor,
+            onClick = { showColorDialog = true },
+            trailingContent = {
+                Box(
+                    Modifier.size(24.dp)
+                        .background(subtitleColor(textColor), CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                )
+            }
+        )
+        SettingsListItem(
             title = stringResource(R.string.setting_subtitle_bg_alpha),
             supportingContent = {
                 MiuixSettingsSlider(
@@ -140,6 +160,16 @@ private fun SubtitleDisplaySection() {
             title = stringResource(R.string.setting_subtitle_position),
             subtitle = positionLabel(position),
             onClick = { showPositionDialog = true }
+        )
+    }
+
+    if (showColorDialog) {
+        ColorPickerDialog(
+            currentHex = textColor.removePrefix("#"),
+            onDismiss = { showColorDialog = false },
+            onColorSelected = { hex ->
+                scope.launch { settings.setSubtitleTextColor("#$hex") }
+            }
         )
     }
 

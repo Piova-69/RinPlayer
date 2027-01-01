@@ -41,6 +41,7 @@ class App : Application() {
         runCatching {
             AppContainer.initialize(this)
             PlayerManager.initialize(this)
+            AppContainer.subtitleManager.start()
         }.onFailure {
             DiagLog.e("App", "init failed", it)
         }

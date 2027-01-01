@@ -47,7 +47,8 @@ object TextEncodingDetector {
         return Detection("UTF-8", UTF8)
     }
 
-    fun decode(bytes: ByteArray): String = detect(bytes).charset.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+    fun decode(bytes: ByteArray): String =
+        detect(bytes).charset.decode(java.nio.ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
 
     private fun detectBom(bytes: ByteArray): Detection? {
         if (bytes.size >= 3 &&

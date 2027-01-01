@@ -32,5 +32,13 @@ class SubtitleFileNameMatcher(
         return patterns.map { it.replace(PLACEHOLDER, base) }.filter { it.isNotBlank() }
     }
 
+    internal fun lookupCandidates(audioFileName: String): List<String> {
+        val candidates = candidatesForAudio(audioFileName)
+        // 同名规则优先，再尝试录音软件常见的完整文件名，如 track.wav.vtt。
+        val withExtension = patterns.filter { it in listOf("{name}.lrc", "{name}.vtt", "{name}.txt") }
+            .map { it.replace(PLACEHOLDER, audioFileName) }
+        return (candidates + withExtension).distinct()
+    }
+
     fun isValidPattern(pattern: String): Boolean = pattern.contains(PLACEHOLDER)
 }

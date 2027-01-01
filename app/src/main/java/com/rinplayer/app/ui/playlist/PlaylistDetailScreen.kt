@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
@@ -39,9 +39,7 @@ import com.rinplayer.app.domain.model.AudioFile
 import com.rinplayer.app.domain.model.PlaylistSong
 import com.rinplayer.app.ui.components.AudioFileRow
 import com.rinplayer.app.util.PlaybackLauncher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,15 +56,14 @@ fun PlaylistDetailScreen(
     val name by playlistName.collectAsState(initial = emptyList())
     val currentName = name.firstOrNull { it.id == playlistId }?.name ?: ""
 
-    val songsRaw by AppContainer.playlistRepository.observePlaylistSongs(playlistId)
+    val songsRaw by remember(playlistId) { AppContainer.playlistRepository.observePlaylistSongs(playlistId) }
         .collectAsState(initial = emptyList())
-    var songs by remember { mutableStateOf<List<AudioFile>>(emptyList()) }
+    var songs by remember(playlistId) { mutableStateOf<List<Pair<PlaylistSong, AudioFile>>>(emptyList()) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(songsRaw) {
-        songs = withContext(Dispatchers.IO) {
-            songsRaw.map { it.toAudioFile() }
-        }
+        val entries = songsRaw
+        songs = entries.zip(AppContainer.folderRepository.resolveAudio(entries))
     }
 
     Scaffold(
@@ -106,17 +103,17 @@ fun PlaylistDetailScreen(
                     )
                 }
             } else {
-                items(songs, key = { it.uri }) { song ->
+                itemsIndexed(songs, key = { _, item -> item.first.id }) { index, (entry, song) ->
                     AudioFileRow(
                         song = song,
                         onClick = {
-                            PlaybackLauncher.play(context, songs, songs.indexOfFirst { it.uri == song.uri })
+                            PlaybackLauncher.play(context, songs.map { it.second }, index)
                             onOpenPlayer()
                         },
                         trailing = {
                             IconButton(onClick = {
                                 scope.launch {
-                                    AppContainer.playlistRepository.removeSongFromPlaylist(playlistId, song.uri)
+                                    AppContainer.playlistRepository.removeSongFromPlaylist(playlistId, entry.uri)
                                 }
                             }) {
                                 Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.list_remove_from_playlist))
@@ -152,19 +149,3 @@ fun PlaylistDetailScreen(
         )
     }
 }
-
-private fun PlaylistSong.toAudioFile(): AudioFile = AudioFile(
-    uri = uri,
-    folderId = folderId,
-    relativePath = relativePath,
-    fileName = fileName,
-    fileHash = fileHash,
-    title = fileName.substringBeforeLast('.'),
-    artist = "",
-    durationMs = 0,
-    sizeBytes = 0,
-    format = fileName.substringAfterLast('.', ""),
-    bitrateKbps = 0,
-    sampleRateHz = 0,
-    mtime = 0L
-)

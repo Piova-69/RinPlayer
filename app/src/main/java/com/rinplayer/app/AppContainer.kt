@@ -2,6 +2,7 @@ package com.rinplayer.app
 
 import android.content.Context
 import com.rinplayer.app.data.db.RinDatabase
+import com.rinplayer.app.subtitle.SubtitleManager
 import com.rinplayer.app.data.repository.FavoriteRepository
 import com.rinplayer.app.data.repository.FolderRepository
 import com.rinplayer.app.data.repository.PlaybackPositionRepository
@@ -31,6 +32,9 @@ object AppContainer {
     lateinit var subtitleSelectionStore: SubtitleSelectionStore
         private set
 
+    lateinit var subtitleManager: SubtitleManager
+        private set
+
     fun initialize(appContext: Context) {
         context = appContext.applicationContext
         settingsRepository = SettingsRepository(context)
@@ -40,6 +44,7 @@ object AppContainer {
         recentRepository = RecentRepository(context)
         playbackPositionRepository = PlaybackPositionRepository(context)
         subtitleSelectionStore = SubtitleSelectionStore(context)
+        subtitleManager = SubtitleManager(context, settingsRepository, subtitleSelectionStore, folderRepository)
     }
 
     fun database(): RinDatabase = RinDatabase.get(context)

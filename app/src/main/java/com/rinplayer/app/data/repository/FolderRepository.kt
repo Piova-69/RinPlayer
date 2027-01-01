@@ -7,11 +7,18 @@ import androidx.documentfile.provider.DocumentFile
 import com.rinplayer.app.data.db.RinDatabase
 import com.rinplayer.app.data.db.entity.AudioFileEntity
 import com.rinplayer.app.data.db.entity.FolderEntity
-import com.rinplayer.app.data.db.dao.FolderCountRow
+import androidx.room.withTransaction
+import com.rinplayer.app.data.db.entity.SubtitleFileEntity
+import com.rinplayer.app.util.DiagLog
+import com.rinplayer.app.util.CoverArtColorCache
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.rinplayer.app.domain.model.AudioFile
+import com.rinplayer.app.domain.model.AudioReference
 import com.rinplayer.app.domain.model.Folder
 import com.rinplayer.app.util.AudioFormats
-import com.rinplayer.app.util.HashUtil
 import com.rinplayer.app.util.MediaMetadataHelper
 import com.rinplayer.app.util.SafScanner
 import kotlinx.coroutines.Dispatchers
@@ -20,9 +27,23 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
-class FolderRepository(private val context: Context) {
+data class ScanResult(
+    val count: Int,
+    val failedFiles: Int,
+    val incompleteDirectories: Int,
+    val discovered: Int,
+    val updated: Int,
+    val removed: Int
+)
 
-    private val db = RinDatabase.get(context)
+class FolderRepository(
+    private val context: Context,
+    private val db: RinDatabase = RinDatabase.get(context)
+) {
+
+    // 扫描与移除串行化，避免已移除的目录被稍后结束的扫描重新写入。
+    private val libraryLock = Mutex()
+
     private val folderDao = db.folderDao()
     private val audioFileDao = db.audioFileDao()
     private val metaStore = FolderMetaStore(context)
@@ -52,7 +73,7 @@ class FolderRepository(private val context: Context) {
     fun observeFolder(folderId: Long): Flow<Folder?> =
         observeFolders().map { list -> list.firstOrNull { it.id == folderId } }
 
-    suspend fun getFolders(): List<FolderEntity> = folderDao.getAll()
+    suspend fun getFolder(folderId: Long) = folderDao.getById(folderId)
 
     suspend fun getFolderByRootUri(rootUri: String): FolderEntity? = folderDao.getByRootUri(rootUri)
 
@@ -60,105 +81,165 @@ class FolderRepository(private val context: Context) {
 
     suspend fun setCoverUri(folderId: Long, uri: String) = metaStore.setCoverUri(folderId, uri)
 
-    fun getFolderIntent(): Intent =
-        Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-            addFlags(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                    or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
-            )
+    suspend fun grantFolder(uri: Uri): FolderEntity = withContext(Dispatchers.IO) {
+        require(uri != Uri.EMPTY)
+        context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        libraryLock.withLock {
+            folderDao.getByRootUri(uri.toString())?.let { return@withLock it }
+            val displayName = DocumentFile.fromTreeUri(context, uri)?.name ?: "Folder"
+            val folder = FolderEntity(rootUri = uri.toString(), displayName = displayName)
+            folder.copy(id = folderDao.insert(folder))
         }
-
-    /** 授权一个文件夹：持久化权限 + 入库。 */
-    suspend fun grantFolder(uri: Uri): FolderEntity? = withContext(Dispatchers.IO) {
-        if (uri == Uri.EMPTY) return@withContext null
-        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(uri, flags)
-        }
-        val existing = folderDao.getByRootUri(uri.toString())
-        if (existing != null) return@withContext existing
-        val displayName = DocumentFile.fromTreeUri(context, uri)?.name ?: "Folder"
-        val folder = FolderEntity(rootUri = uri.toString(), displayName = displayName)
-        val id = folderDao.insert(folder)
-        folder.copy(id = id)
     }
 
     suspend fun removeFolder(folder: FolderEntity) = withContext(Dispatchers.IO) {
-        runCatching {
-            context.contentResolver.releasePersistableUriPermission(
-                Uri.parse(folder.rootUri),
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-        }
-        audioFileDao.deleteByFolder(folder.id)
-        folderDao.deleteById(folder.id)
-        runCatching { subtitleSelectionStore.removeByFolder(folder.id) }
-    }
-
-    /** 递归扫描一个文件夹下的音频文件，并写入数据库。返回扫描到的文件数量。 */
-    suspend fun scanFolder(folder: FolderEntity): Int = withContext(Dispatchers.IO) {
-        val rootUri = Uri.parse(folder.rootUri)
-        val uris = SafScanner.scanAudioFiles(context, rootUri)
-        var firstCoverUri: String? = null
-        val entities = uris.mapNotNull { uri ->
-            val relativePath = SafScanner.relativePath(context, rootUri, uri)
-            val fileName = uri.lastPathSegment?.substringAfterLast('/') ?: relativePath.substringAfterLast('/')
-            val (entity, hasCover) = buildAudioEntity(folder, uri, relativePath, fileName)
-            if (entity != null && hasCover && firstCoverUri == null) {
-                firstCoverUri = uri.toString()
+        libraryLock.withLock {
+            db.withTransaction {
+                audioFileDao.clearSubtitles(folder.id)
+                audioFileDao.deleteByFolder(folder.id)
+                folderDao.deleteById(folder.id)
             }
-            entity
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(
+                    Uri.parse(folder.rootUri), Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            subtitleSelectionStore.removeByFolder(folder.id)
+            SettingsRepository(context).clearDefaultScanUriIf(folder.rootUri)
         }
-        audioFileDao.deleteByFolder(folder.id)
-        audioFileDao.insertAll(entities)
-        metaStore.setDefaultCoverUri(folder.id, firstCoverUri)
-        entities.size
     }
 
-    private fun buildAudioEntity(
+    /** 目录枚举和元数据读取都在事务外完成。只有完整枚举才能证明旧条目不存在。 */
+    suspend fun scanFolder(
         folder: FolderEntity,
-        uri: Uri,
-        relativePath: String,
-        fileName: String
-    ): Pair<AudioFileEntity?, Boolean> {
-        val (displayName, size) = MediaMetadataHelper.queryDisplayNameSize(context.contentResolver, uri)
-        val meta = MediaMetadataHelper.readMetadata(context, null, uri)
-        val fileHash = computeHash(uri) ?: return null to false
-        val title = meta?.title ?: displayName?.substringBeforeLast('.') ?: fileName.substringBeforeLast('.')
-        val artist = meta?.artist ?: ""
+        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
+    ): ScanResult = withContext(Dispatchers.IO) {
+        libraryLock.withLock {
+            check(folderDao.getById(folder.id)?.rootUri == folder.rootUri)
+            val scan = SafScanner.scan(context, Uri.parse(folder.rootUri))
+            val previous = audioFileDao.getByFolder(folder.id).associateBy { it.uri }
+            val seen = HashSet<String>()
+            val changed = mutableListOf<AudioFileEntity>()
+            val failedPaths = mutableSetOf<String>()
+            var firstCover: String? = null
+            val total = scan.audio.size
+            onProgress(0, total)
+            for ((index, file) in scan.audio.withIndex()) {
+                if (index > 0 && index % 25 == 0) onProgress(index, total)
+                ensureActive()
+                val uri = file.uri.toString()
+                if (!seen.add(uri)) continue
+                val old = previous[uri]
+                val current = if (old != null && old.isUnchanged(file)) {
+                    old
+                } else {
+                    val updated = readAudio(folder.id, file, old)
+                    if (updated == null) {
+                        failedPaths.add(file.path)
+                        old
+                    } else {
+                        changed.add(updated)
+                        updated
+                    }
+                }
+                if (firstCover == null && current?.hasEmbeddedCover == true) firstCover = uri
+            }
+            onProgress(total, total)
+            val complete = scan.incompleteDirectories == 0
+            // 同一路径更换 URI 后暂不可读，也保留旧记录供下次重试。
+            val missing = if (complete) previous.values.filter {
+                it.uri !in seen && it.relativePath !in failedPaths
+            }.map { it.uri } else emptyList()
+
+            val captions = scan.subtitles.mapTo(mutableSetOf()) {
+                SubtitleFileEntity(folder.id, it.directory, it.name, it.uri.toString())
+            }
+            val oldCaptions = audioFileDao.getAllSubtitles(folder.id).toSet()
+            val newCaptions = (captions - oldCaptions).toList()
+            val removedCaptions = if (complete) (oldCaptions - captions).toList() else emptyList()
+            ensureActive()
+            val count = db.withTransaction {
+                missing.chunked(500).forEach { audioFileDao.removeMissing(folder.id, it) }
+                if (changed.isNotEmpty()) audioFileDao.insertAll(changed)
+                if (removedCaptions.isNotEmpty()) audioFileDao.deleteSubtitles(removedCaptions)
+                if (newCaptions.isNotEmpty()) audioFileDao.insertSubtitles(newCaptions)
+                folderDao.markSubtitleIndex(folder.id, complete)
+                audioFileDao.countByFolder(folder.id)
+            }
+            changed.forEach { CoverArtColorCache.invalidate(it.uri) }
+            missing.forEach { CoverArtColorCache.invalidate(it) }
+            if (complete || firstCover != null) metaStore.setDefaultCoverUri(folder.id, firstCover)
+            ScanResult(count, failedPaths.size, scan.incompleteDirectories, seen.size, changed.size, missing.size)
+        }
+    }
+
+    private fun AudioFileEntity.isUnchanged(file: SafScanner.Entry) =
+        file.modified > 0 && file.size > 0 && mtime == file.modified && sizeBytes == file.size &&
+            relativePath == file.path && fileName == file.name
+
+    private fun readAudio(folderId: Long, file: SafScanner.Entry, old: AudioFileEntity?): AudioFileEntity? {
+        val meta = MediaMetadataHelper.readMetadata(context, file.uri)
+        // 无标签的文件仍可播放。若读取器没有给出可用时长，只验证流可读，不再通读整个音频。
+        if (meta == null || meta.durationMs <= 0) {
+            // 已有完整标签时，短暂的解码失败不应覆盖旧信息或把本次扫描记为成功。
+            if (old != null && (old.durationMs > 0 || old.artist.isNotBlank() || old.hasEmbeddedCover)) {
+                return null
+            }
+            val readable = try {
+                context.contentResolver.openInputStream(file.uri)?.use { it.read() >= 0 } == true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DiagLog.w("Scan", "Cannot open audio: ${e.javaClass.simpleName}")
+                false
+            }
+            if (!readable) return null
+        }
         return AudioFileEntity(
-            uri = uri.toString(),
-            folderId = folder.id,
-            relativePath = relativePath,
-            fileName = displayName ?: fileName,
-            fileHash = fileHash,
-            title = title,
-            artist = artist,
+            uri = file.uri.toString(),
+            folderId = folderId,
+            relativePath = file.path,
+            fileName = file.name,
+            // 空值表示未计算。现有收藏和重定位按 URI / 相对路径匹配，不依赖内容摘要。
+            fileHash = "",
+            title = meta?.title?.takeIf { it.isNotBlank() } ?: file.name.substringBeforeLast('.'),
+            artist = meta?.artist.orEmpty(),
             durationMs = meta?.durationMs ?: 0L,
-            sizeBytes = size.coerceAtLeast(0L),
-            format = AudioFormats.extensionOf(fileName),
+            sizeBytes = file.size.coerceAtLeast(0L),
+            format = AudioFormats.extensionOf(file.name),
             bitrateKbps = meta?.bitrateKbps ?: 0,
             sampleRateHz = meta?.sampleRateHz ?: 0,
-            mtime = System.currentTimeMillis()
-        ) to (meta?.hasEmbeddedCover == true)
+            mtime = file.modified.coerceAtLeast(0L),
+            hasEmbeddedCover = meta?.hasEmbeddedCover == true
+        )
     }
 
-    private fun computeHash(uri: Uri): String? = runCatching {
-        context.contentResolver.openInputStream(uri)?.use { HashUtil.sha256Hex(it) }
-    }.getOrNull()
+    suspend fun indexedSubtitles(folderId: Long, directory: String, names: List<String>) =
+        names.chunked(500).flatMap { audioFileDao.getSubtitles(folderId, directory, it) }
 
-    suspend fun observeFolderAudio(folderId: Long): Flow<List<AudioFile>> =
+    fun observeFolderAudio(folderId: Long): Flow<List<AudioFile>> =
         audioFileDao.observeByFolder(folderId).map { list -> list.map { AudioFile.fromEntity(it) } }
+
     suspend fun getFolderAudio(folderId: Long): List<AudioFile> =
         audioFileDao.getByFolder(folderId).map { AudioFile.fromEntity(it) }
 
-    suspend fun getAudioFileByUri(uri: String): AudioFile? =
-        audioFileDao.getByUri(uri)?.let { AudioFile.fromEntity(it) }
-
-    /** URI 失效时通过相对路径重新定位。 */
-    suspend fun relocateByRelativePath(folderId: Long, relativePath: String): AudioFile? {
-        audioFileDao.getByRelativePath(folderId, relativePath)?.let { return AudioFile.fromEntity(it) }
-        return null
+    /** 分批读取，保留收藏、最近播放或歌单本身的顺序。未命中 URI 时再按文件夹批量回查。 */
+    suspend fun resolveAudio(entries: List<AudioReference>): List<AudioFile> = withContext(Dispatchers.IO) {
+        val byUri = entries.map { it.uri }.distinct().chunked(500)
+            .flatMap { audioFileDao.getByUris(it) }.associateBy { it.uri }
+        val byPath = entries.filterNot { byUri.containsKey(it.uri) }.groupBy { it.folderId }
+            .flatMap { (folderId, files) ->
+                files.map { it.relativePath }.distinct().chunked(500)
+                    .flatMap { audioFileDao.getByPaths(folderId, it) }
+            }.associateBy { it.folderId to it.relativePath }
+        entries.map { ref ->
+            val found = byUri[ref.uri] ?: byPath[ref.folderId to ref.relativePath]
+            found?.let { AudioFile.fromEntity(it) } ?: AudioFile(
+                uri = ref.uri, folderId = ref.folderId, relativePath = ref.relativePath,
+                fileName = ref.fileName, fileHash = ref.fileHash, title = ref.fileName.substringBeforeLast('.'),
+                artist = "", durationMs = 0, sizeBytes = 0, format = AudioFormats.extensionOf(ref.fileName),
+                bitrateKbps = 0, sampleRateHz = 0, mtime = 0
+            )
+        }
     }
 }

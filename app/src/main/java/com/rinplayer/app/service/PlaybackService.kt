@@ -16,7 +16,6 @@ import com.rinplayer.app.AppForeground
 import com.rinplayer.app.R
 import com.rinplayer.app.core.player.BecomingNoisyReceiver
 import com.rinplayer.app.core.player.PlayerManager
-import com.rinplayer.app.subtitle.SubtitleManager
 import com.rinplayer.app.util.DiagLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -97,12 +97,9 @@ class PlaybackService : MediaSessionService() {
             combine(
                 settingsRepo.floatingSubtitleEnabledFlow,
                 AppForeground.inForeground,
-                settingsRepo.subtitleDefaultOffsetMsFlow,
-                PlayerManager.positionMs,
-                SubtitleManager.subtitleState
-            ) { enabled, foreground, offsetMs, positionMs, _ ->
+                AppContainer.subtitleManager.subtitleState.map { it.currentText }.distinctUntilChanged()
+            ) { enabled, foreground, text ->
                 val show = enabled && !foreground && hasOverlayPermission()
-                val text = if (show) SubtitleManager.currentLineText(positionMs, offsetMs) else null
                 show to text
             }.distinctUntilChanged().collect { (show, text) ->
                 if (show && text != null) {

@@ -1,5 +1,6 @@
 package com.rinplayer.app.ui.settings
 
+import com.rinplayer.app.ui.LocalAnimationsEnabled
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -48,7 +49,7 @@ internal fun ThemeModeActionButton(
     }
     val iconProgress by animateFloatAsState(
         targetValue = if (isDarkTheme) 1f else 0f,
-        animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (LocalAnimationsEnabled.current) 620 else 0, easing = FastOutSlowInEasing),
         label = "theme_toggle_icon_progress"
     )
     val containerColor by animateColorAsState(
@@ -57,7 +58,7 @@ internal fun ThemeModeActionButton(
         } else {
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
         },
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (LocalAnimationsEnabled.current) 420 else 0, easing = FastOutSlowInEasing),
         label = "theme_toggle_container_color"
     )
 

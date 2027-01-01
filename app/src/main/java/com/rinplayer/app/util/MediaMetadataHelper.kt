@@ -1,13 +1,8 @@
 package com.rinplayer.app.util
 
-import android.content.ContentResolver
 import android.content.Context
-import android.database.Cursor
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.provider.OpenableColumns
-import android.util.LruCache
-import java.io.File
 
 data class AudioMetadata(
     val title: String?,
@@ -20,11 +15,10 @@ data class AudioMetadata(
 
 /**
  * 使用 MediaMetadataRetriever 提取嵌入式封面与 ID3 标签。
- * 所有操作必须在 Dispatchers.IO 中执行；封面结果按文件路径用 LruCache 缓存。
+ * 所有操作必须在 Dispatchers.IO 中执行，缓存由 CoverArtColorCache 统一管理。
  */
 object MediaMetadataHelper {
 
-    private const val COVER_CACHE_SIZE = 32
     private const val MAX_COVER_SIZE = 512
 
     /** 采样解码，限制最大边长，防止超大封面 OOM。 */
@@ -43,44 +37,12 @@ object MediaMetadataHelper {
         }
     }
 
-    // 注意：不能 recycle 逐出的 Bitmap——UI 组件（播放页/迷你播放器/继续播放卡片）
-    // 仍持有引用，recycle 会导致 "Canvas: trying to use a recycled bitmap" 崩溃。
-    // 采样解码后单张最大 512px，32 张缓存内存占用可控。
-    private val coverCache = LruCache<String, android.graphics.Bitmap>(COVER_CACHE_SIZE)
-
-    fun cachedCoverFor(filePath: String?): android.graphics.Bitmap? {
-        if (filePath.isNullOrBlank()) return null
-        return coverCache.get(filePath)
-    }
-
-    fun extractCover(filePath: String): android.graphics.Bitmap? {
-        cachedCoverFor(filePath)?.let { return it }
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(filePath)
-            val data = retriever.embeddedPicture ?: return null
-            val bitmap = decodeSampled(data, MAX_COVER_SIZE) ?: return null
-            coverCache.put(filePath, bitmap)
-            bitmap
-        } catch (_: Exception) {
-            null
-        } finally {
-            try { retriever.release() } catch (_: Exception) {}
-        }
-    }
-
-    /** 从 content URI 读取封面（无需路径）。结果按 URI 缓存，解码尺寸受限以防 OOM。 */
-    fun extractCoverFromUri(context: Context, uri: Uri): android.graphics.Bitmap? {
-        val key = uri.toString()
-        coverCache.get(key)?.let { return it }
+    internal fun extractCoverFromUri(context: Context, uri: Uri): android.graphics.Bitmap? {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, uri)
             val data = retriever.embeddedPicture ?: return null
-            val bitmap = decodeSampled(data, MAX_COVER_SIZE)
-                ?: return null
-            coverCache.put(key, bitmap)
-            bitmap
+            decodeSampled(data, MAX_COVER_SIZE)
         } catch (_: Exception) {
             null
         } finally {
@@ -88,21 +50,15 @@ object MediaMetadataHelper {
         }
     }
 
-    /**
-     * 读取音频元数据。filePath 与 contentUri 至少提供一个。
-     * 必须在 IO 线程调用。
-     */
-    fun readMetadata(context: Context, filePath: String?, contentUri: Uri?): AudioMetadata? {
+    fun readMetadata(context: Context, uri: Uri): AudioMetadata? {
         val retriever = MediaMetadataRetriever()
         return try {
-            when {
-                contentUri != null -> retriever.setDataSource(context, contentUri)
-                filePath != null -> retriever.setDataSource(filePath)
-                else -> return null
-            }
+            retriever.setDataSource(context, uri)
             val durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
             val bitrateStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
-            val sampleRateStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
+            val sampleRateStr = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
+            } else null
             AudioMetadata(
                 title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE),
                 artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST),
@@ -117,38 +73,4 @@ object MediaMetadataHelper {
             try { retriever.release() } catch (_: Exception) {}
         }
     }
-
-    fun queryDisplayNameSize(contentResolver: ContentResolver, uri: Uri): Pair<String?, Long> {
-        var name: String? = null
-        var size: Long = -1L
-        contentResolver.query(uri, null, null, null, null)?.use { cursor: Cursor ->
-            if (cursor.moveToFirst()) {
-                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (nameIdx >= 0) name = cursor.getString(nameIdx)
-                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) size = cursor.getLong(sizeIdx)
-            }
-        }
-        return name to size
-    }
-
-    fun saveEmbeddedCoverToFile(context: Context, uri: Uri, targetFile: File): Boolean {
-        val bitmap = extractCoverFromUri(context, uri) ?: return false
-        return try {
-            val stream = File(targetFile.absolutePath + ".tmp")
-            java.io.FileOutputStream(stream).use { out ->
-                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
-            }
-            stream.renameTo(targetFile)
-            true
-        } catch (_: Exception) {
-            false
-        } finally {
-            bitmap.recycle()
-        }
-    }
-}
-
-object CoverCacheKeys {
-    fun forPath(path: String): String = path
 }

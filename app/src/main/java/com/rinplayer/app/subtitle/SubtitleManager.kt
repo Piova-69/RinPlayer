@@ -1,293 +1,253 @@
 package com.rinplayer.app.subtitle
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import com.rinplayer.app.AppContainer
+import com.rinplayer.app.data.repository.FolderRepository
+import com.rinplayer.app.data.repository.SettingsRepository
+import com.rinplayer.app.data.repository.SubtitleSelectionStore
+import com.rinplayer.app.R
 import com.rinplayer.app.core.player.PlayerManager
 import com.rinplayer.app.data.repository.SubtitleSelection
-import com.rinplayer.app.data.repository.SubtitleSelectionStore
 import com.rinplayer.app.domain.model.AudioFile
 import com.rinplayer.app.subtitle.model.SubtitleLine
 import com.rinplayer.app.util.DiagLog
 import com.rinplayer.app.util.RelativePathUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class SubtitleUiState(
     val loading: Boolean = false,
     val lines: List<SubtitleLine> = emptyList(),
-    val pendingTxtLines: List<String>? = null,
+    val currentIndex: Int = -1,
+    val waitingForDuration: Boolean = false,
     val loadedFileName: String? = null,
     val error: String? = null,
-    /** 当前曲目是否配置了手动指定的字幕（即使本次加载失败回退到自动匹配）。 */
     val isManual: Boolean = false
-)
+) {
+    val currentText: String? get() = lines.getOrNull(currentIndex)?.text
+}
 
-/**
- * 字幕状态进程级单例：把字幕加载逻辑从 PlayerViewModel 提升到全局，
- * 使播放页 UI 与悬浮字幕窗（Service）共享同一份字幕状态。
- *
- * 加载优先级：手动绑定（持久化）> 同名自动匹配（音频所在子目录）。
- */
-object SubtitleManager {
+/** 程序启动时绑定一次。全屏页和悬浮窗只消费结果，无须维持播放页的生命周期。 */
+class SubtitleManager(
+    private val context: Context,
+    private val settings: SettingsRepository,
+    private val selections: SubtitleSelectionStore,
+    private val folders: FolderRepository,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+) {
+    private val state = MutableStateFlow(SubtitleUiState())
+    val subtitleState = state.asStateFlow()
+    private val resolver = SubtitleResolver(context, folders)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var observers: Job? = null
+    private var loadJob: Job? = null
+    private var timingJob: Job? = null
+    private val manualJobs = mutableMapOf<String, Job>()
+    private var request = 0L
 
-    private val _subtitleState = MutableStateFlow(SubtitleUiState())
-    val subtitleState: StateFlow<SubtitleUiState> = _subtitleState.asStateFlow()
+    fun start() {
+        if (observers?.isActive == true) return
+        observers = scope.launch {
+            launch {
+                PlayerManager.currentSong.collect { song ->
+                    val ticket = beginRequest(SubtitleUiState(loading = song != null))
+                    if (song != null) loadAutomatic(song, ticket, restoreManual = true)
+                }
+            }
+            launch {
+                combine(
+                    state.map { it.lines }.distinctUntilChanged { old, new -> old === new },
+                    PlayerManager.positionMs, PlayerManager.isPlaying, PlayerManager.playbackSpeed,
+                    settings.subtitleDefaultOffsetMsFlow.distinctUntilChanged()
+                ) { lines, _, playing, speed, offset ->
+                    Clock(lines, playing, speed, offset)
+                }.collectLatest { clock ->
+                    // 轮询只校正进度。两次轮询之间按字幕边界、偏移和实际倍速唤醒。
+                    while (state.value.lines === clock.lines && clock.lines.isNotEmpty()) {
+                        val position = PlayerManager.livePositionMs()
+                        val index = SubtitleIndex.findCurrentIndex(clock.lines, position, clock.offset)
+                        if (state.value.currentIndex != index) state.value = state.value.copy(currentIndex = index)
+                        if (!clock.playing) break
+                        val wait = SubtitleIndex.delayToNextChange(clock.lines, position, clock.offset, clock.speed)
+                            ?: break
+                        delay(wait.coerceAtLeast(8L))
+                    }
+                }
+            }
+        }
+    }
 
-    private val resolver: SubtitleResolver by lazy { SubtitleResolver(AppContainer.context) }
-    private val selectionStore: SubtitleSelectionStore
-        get() = AppContainer.subtitleSelectionStore
+    private data class Clock(
+        val lines: List<SubtitleLine>, val playing: Boolean, val speed: Float, val offset: Long
+    )
 
-    private var currentSongKey: String? = null
+    private fun beginRequest(initial: SubtitleUiState): Long {
+        loadJob?.cancel()
+        timingJob?.cancel()
+        state.value = initial
+        return ++request
+    }
 
-    /** 每次加载请求递增；用于丢弃被新请求（如手动选择）取代的旧结果。 */
-    private var loadToken = 0
+    private fun current(song: AudioFile, ticket: Long) =
+        ticket == request && PlayerManager.currentSong.value?.uri == song.uri
 
-    /** 当前曲目变化时自动加载匹配字幕（手动绑定优先）。由 PlayerScreen 调用。 */
-    fun onSongChanged() {
+    private fun loadAutomatic(song: AudioFile, ticket: Long, restoreManual: Boolean) {
+        loadJob = scope.launch {
+            var manual = false
+            try {
+                // 返回刚刚选过字幕的曲目时，等待该曲目的保存完成。
+                manualJobs[song.uri]?.join()
+                val saved = if (restoreManual) {
+                    attempt { selections.find(song.uri, song.folderId, song.relativePath) }
+                } else null
+                manual = saved != null
+                val loaded = saved?.let {
+                    attempt { resolver.load(Uri.parse(it.subtitleUri), it.subtitleFileName) }
+                } ?: autoMatch(song)
+                if (!current(song, ticket)) return@launch
+                if (loaded == null) state.value = SubtitleUiState(isManual = manual)
+                else present(song, ticket, loaded, manual)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onFailure(song, ticket, manual, e)
+            }
+        }
+    }
+
+    private suspend fun autoMatch(song: AudioFile): LoadedSubtitle? {
+        val folder = folders.getFolder(song.folderId) ?: return null
+        val directory = RelativePathUtils.parentDirOf(song.relativePath)
+        val patterns = settings.subtitleScanPatternsFlow.first().toList()
+        val matches = resolver.findMatching(folder, directory, song.fileName, patterns)
+        if (matches.isEmpty()) return null
+        for (source in matches) {
+            attempt { resolver.load(source.uri, source.name) }?.let { return it }
+        }
+        // 记录还在但文件无法打开，尝试重新定位已更换 URI 的同名字幕。
+        if (folder.hasSubtitleIndex) {
+            val fresh = resolver.findMatching(folder, directory, song.fileName, patterns, useIndex = false)
+            for (source in fresh) {
+                if (source !in matches) attempt { resolver.load(source.uri, source.name) }?.let { return it }
+            }
+        }
+        throw SubtitleParserException(context.getString(R.string.subtitle_read_error))
+    }
+
+    fun onFolderScanned(folderId: Long) {
         val song = PlayerManager.currentSong.value ?: return
-        val key = song.uri
-        if (key == currentSongKey) return
-        currentSongKey = key
-        val token = ++loadToken
-        _subtitleState.value = SubtitleUiState(loading = true)
-
-        scope.launch {
-            val saved = readSavedSelection(song)
-            if (!isActive(key, token)) return@launch
-            if (saved == null) {
-                loadAutoInternal(song, key, keepManual = false, token = token)
-            } else {
-                loadRestoredManual(song, saved, key, token)
-            }
-        }
+        if (song.folderId != folderId || state.value.isManual) return
+        val ticket = beginRequest(SubtitleUiState(loading = true))
+        loadAutomatic(song, ticket, restoreManual = true)
     }
 
-    /** 已记住的手动字幕：加载失败时回退自动匹配，并保留绑定。 */
-    private suspend fun loadRestoredManual(
-        song: AudioFile,
-        saved: SubtitleSelection,
-        songKey: String,
-        token: Int
-    ) {
-        val uri = Uri.parse(saved.subtitleUri)
-        _subtitleState.value = SubtitleUiState(loading = true, isManual = true)
-        try {
-            val result = resolver.loadSelected(uri).toLoadResult()
-            if (!isActive(songKey, token)) return
-            _subtitleState.value = stateFromResult(
-                result = result,
-                fileName = saved.subtitleFileName ?: subtitleFileNameOf(uri),
-                isManual = true
-            )
-            DiagLog.d("Subtitle", "restored manual subtitle uri=$uri")
-        } catch (e: Exception) {
-            DiagLog.w("Subtitle", "restored manual subtitle failed, fallback to auto: ${e.message}")
-            if (!isActive(songKey, token)) return
-            _subtitleState.value = SubtitleUiState(loading = true, isManual = true)
-            loadAutoInternal(song, songKey, keepManual = true, token = token)
-        }
-    }
-
-    private suspend fun loadAutoInternal(
-        song: AudioFile,
-        songKey: String,
-        keepManual: Boolean,
-        token: Int
-    ) {
-        try {
-            val folder = AppContainer.folderRepository.getFolders()
-                .firstOrNull { it.id == song.folderId }
-            if (folder == null) {
-                updateStateIfActive(songKey, token, SubtitleUiState(isManual = keepManual))
-                return
-            }
-            val patterns = AppContainer.settingsRepository.subtitleScanPatternsFlow
-                .first()
-                .toList()
-            val uris = resolver.findMatchingSubtitleUris(
-                audioDirUri = Uri.parse(folder.rootUri),
-                relativeDirPath = RelativePathUtils.parentDirOf(song.relativePath),
-                audioFileName = song.fileName,
-                patterns = patterns
-            )
-            if (!isActive(songKey, token)) return
-            if (uris.isEmpty()) {
-                DiagLog.d(
-                    "Subtitle",
-                    "no matched subtitle for ${song.fileName} (relativePath=${song.relativePath})"
-                )
-                updateStateIfActive(songKey, token, SubtitleUiState(isManual = keepManual))
-                return
-            }
-            val uri = uris.first()
-            val result = resolver.loadSelected(uri).toLoadResult()
-            if (!isActive(songKey, token)) return
-            _subtitleState.value = stateFromResult(
-                result = result,
-                fileName = subtitleFileNameOf(uri),
-                isManual = keepManual
-            )
-        } catch (e: Exception) {
-            DiagLog.e("Subtitle", "auto subtitle load failed: ${e.message}", e)
-            updateStateIfActive(
-                songKey,
-                token,
-                SubtitleUiState(loading = false, error = e.message, isManual = keepManual)
-            )
-        }
-    }
-
-    private fun stateFromResult(
-        result: SubtitleLoadResult,
-        fileName: String?,
-        isManual: Boolean
-    ): SubtitleUiState = when (result) {
-        is SubtitleLoadResult.Ready -> SubtitleUiState(
-            loading = false,
-            lines = result.lines,
-            loadedFileName = fileName,
-            isManual = isManual
-        )
-        is SubtitleLoadResult.PendingDuration -> SubtitleUiState(
-            loading = false,
-            pendingTxtLines = result.rawLines,
-            loadedFileName = fileName,
-            isManual = isManual
-        )
-    }
-
-    private suspend fun readSavedSelection(song: AudioFile): SubtitleSelection? =
-        runCatching {
-            selectionStore.find(song.uri, song.folderId, song.relativePath)
-        }.onFailure {
-            DiagLog.e("Subtitle", "read manual selection failed", it)
-        }.getOrNull()
-
-    /** 手动选择字幕：持久化读取权限，解析成功后记住该绑定。 */
     fun loadManual(uri: Uri) {
         val song = PlayerManager.currentSong.value ?: return
-        val key = song.uri
-        if (key != currentSongKey) currentSongKey = key
-        val token = ++loadToken
-        val hadManual = _subtitleState.value.isManual
-        persistReadPermission(uri)
-        _subtitleState.value = SubtitleUiState(loading = true, isManual = true)
-
-        scope.launch {
-            val fileName = subtitleFileNameOf(uri)
+        val hadManual = state.value.isManual
+        val ticket = beginRequest(SubtitleUiState(loading = true, isManual = true))
+        manualJobs.remove(song.uri)?.cancel()
+        // 用户选定的文件应随原曲目保存，切到别的歌时不得发布旧结果。
+        val job = scope.launch {
             try {
-                val result = resolver.loadSelected(uri).toLoadResult()
-                // 即使期间切换了歌曲，也把选择记忆下来（针对手动选择时的曲目）
-                persistSelection(song, uri, fileName)
-                if (!isActive(key, token)) return@launch
-                _subtitleState.value = stateFromResult(result, fileName, isManual = true)
-                DiagLog.d("Subtitle", "manual subtitle saved uri=$uri")
+                val loaded = resolver.load(uri)
+                attempt {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+                selections.save(SubtitleSelection(
+                    audioUri = song.uri, folderId = song.folderId, relativePath = song.relativePath,
+                    audioFileName = song.fileName, subtitleUri = uri.toString(),
+                    subtitleFileName = loaded.source.name, updatedAt = System.currentTimeMillis()
+                ))
+                if (current(song, ticket)) present(song, ticket, loaded, manual = true)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                DiagLog.e("Subtitle", "manual subtitle load failed: ${e.message}", e)
-                if (!isActive(key, token)) return@launch
-                _subtitleState.value = SubtitleUiState(
-                    loading = false,
-                    error = e.message,
-                    isManual = hadManual
-                )
+                onFailure(song, ticket, hadManual, e)
             }
         }
+        trackWrite(song.uri, job)
     }
 
-    private fun persistReadPermission(uri: Uri) {
-        runCatching {
-            AppContainer.context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        }.onFailure {
-            DiagLog.w("Subtitle", "takePersistableUriPermission failed: ${it.message}")
-        }
-    }
-
-    private suspend fun persistSelection(song: AudioFile, subtitleUri: Uri, fileName: String?) {
-        runCatching {
-            selectionStore.save(
-                SubtitleSelection(
-                    audioUri = song.uri,
-                    folderId = song.folderId,
-                    relativePath = song.relativePath,
-                    audioFileName = song.fileName,
-                    subtitleUri = subtitleUri.toString(),
-                    subtitleFileName = fileName,
-                    updatedAt = System.currentTimeMillis()
-                )
-            )
-        }.onFailure {
-            DiagLog.w("Subtitle", "save manual subtitle failed: ${it.message}")
-        }
-    }
-
-    /** 清除当前曲目的手动字幕，恢复自动匹配。 */
     fun clearManualSelection() {
         val song = PlayerManager.currentSong.value ?: return
-        val key = song.uri
-        val token = ++loadToken
-        scope.launch {
-            runCatching { selectionStore.remove(song.uri) }
-                .onFailure { DiagLog.w("Subtitle", "remove manual subtitle failed: ${it.message}") }
-            if (!isActive(key, token)) return@launch
-            DiagLog.d("Subtitle", "manual subtitle cleared, back to auto")
-            _subtitleState.value = SubtitleUiState(loading = true)
-            loadAutoInternal(song, key, keepManual = false, token = token)
-        }
-    }
-
-    /** 音频时长就绪后为 TXT 分配时间戳。 */
-    fun assignTxtTimestampsIfNeeded(durationMs: Long) {
-        val pending = _subtitleState.value.pendingTxtLines ?: return
-        val key = currentSongKey ?: return
-        if (durationMs <= 0) return
-        scope.launch {
-            val mode = when (AppContainer.settingsRepository.subtitleTxtModeFlow.first()) {
-                "fixed" -> TxtTimingMode.FIXED_SECONDS
-                else -> TxtTimingMode.UNIFORM
+        val ticket = beginRequest(SubtitleUiState(loading = true))
+        manualJobs.remove(song.uri)?.cancel()
+        val job = scope.launch {
+            try {
+                selections.remove(song.uri, song.folderId, song.relativePath)
+                if (current(song, ticket)) loadAutomatic(song, ticket, restoreManual = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onFailure(song, ticket, true, e)
             }
-            val fixedSeconds = AppContainer.settingsRepository.subtitleTxtFixedSecondsFlow.first()
-            val assigned = resolver.assignTxtTimestamps(pending, durationMs, mode, fixedSeconds)
-            if (currentSongKey != key) return@launch
-            _subtitleState.value = _subtitleState.value.copy(
-                pendingTxtLines = null,
-                lines = assigned
-            )
+        }
+        trackWrite(song.uri, job)
+    }
+
+    private fun trackWrite(uri: String, job: Job) {
+        manualJobs[uri] = job
+        job.invokeOnCompletion { if (manualJobs[uri] === job) manualJobs.remove(uri) }
+    }
+
+    private data class Timing(val duration: Long, val mode: TxtTimingMode, val seconds: Float)
+
+    private fun present(song: AudioFile, ticket: Long, loaded: LoadedSubtitle, manual: Boolean) {
+        val base = SubtitleUiState(loadedFileName = loaded.source.name, isManual = manual)
+        when (val content = loaded.content) {
+            is SubtitleContent.Timed -> state.value = base.copy(lines = content.lines)
+            is SubtitleContent.PendingTimestamps -> {
+                // 每一份 TXT 自己观察时长和设置。两者谁先到、连续两首同长，都能分配时间戳。
+                timingJob = scope.launch {
+                    combine(PlayerManager.durationMs, settings.subtitleTxtModeFlow,
+                        settings.subtitleTxtFixedSecondsFlow) { duration, mode, seconds ->
+                        if (mode == "fixed") Timing(0, TxtTimingMode.FIXED_SECONDS, seconds)
+                        else Timing(duration, TxtTimingMode.UNIFORM, 0f)
+                    }.distinctUntilChanged().collectLatest { timing ->
+                        if (!current(song, ticket)) return@collectLatest
+                        if (timing.mode == TxtTimingMode.UNIFORM && timing.duration <= 0) {
+                            state.value = base.copy(waitingForDuration = true)
+                        } else {
+                            val lines = withContext(Dispatchers.Default) {
+                                TxtParser.assignTimestamps(content.rawLines, timing.duration, timing.mode, timing.seconds)
+                            }
+                            if (current(song, ticket)) state.value = base.copy(lines = lines)
+                        }
+                    }
+                }
+            }
         }
     }
 
-    fun clear() {
-        currentSongKey = null
-        _subtitleState.value = SubtitleUiState()
+    private suspend fun <T> attempt(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        DiagLog.w("Subtitle", "Fallback: ${e.javaClass.simpleName}")
+        null
     }
 
-    /** 计算当前播放位置应显示的字幕文本；无匹配返回 null。 */
-    fun currentLineText(positionMs: Long, offsetMs: Long = 0L): String? {
-        val lines = _subtitleState.value.lines
-        if (lines.isEmpty()) return null
-        val idx = SubtitleIndex.findCurrentIndex(lines, positionMs, offsetMs)
-        if (idx !in lines.indices) return null
-        return lines[idx].text
+    private fun onFailure(song: AudioFile, ticket: Long, manual: Boolean, e: Exception) {
+        DiagLog.e("Subtitle", "Load failed", e)
+        if (current(song, ticket)) state.value = SubtitleUiState(
+            isManual = manual, error = context.getString(R.string.player_subtitle_failed)
+        )
     }
-
-    private fun isActive(key: String, token: Int): Boolean =
-        currentSongKey == key && loadToken == token
-
-    private fun updateStateIfActive(key: String, token: Int, state: SubtitleUiState) {
-        if (isActive(key, token)) _subtitleState.value = state
-    }
-
-    private fun subtitleFileNameOf(uri: Uri): String? =
-        uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
 }

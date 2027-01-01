@@ -1,13 +1,7 @@
 package com.rinplayer.app
 
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.emptyPreferences
 import com.rinplayer.app.data.repository.SubtitleSelection
 import com.rinplayer.app.data.repository.SubtitleSelectionStore
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -21,21 +15,6 @@ import org.robolectric.RobolectricTestRunner
  */
 @RunWith(RobolectricTestRunner::class)
 class SubtitleSelectionStoreTest {
-
-    private class InMemoryPreferencesDataStore(
-        initial: Preferences = emptyPreferences()
-    ) : DataStore<Preferences> {
-        private val state = MutableStateFlow(initial)
-        override val data: Flow<Preferences> = state.asStateFlow()
-
-        override suspend fun updateData(
-            transform: suspend (t: Preferences) -> Preferences
-        ): Preferences {
-            val updated = transform(state.value)
-            state.value = updated
-            return updated
-        }
-    }
 
     private fun newStore() = SubtitleSelectionStore(InMemoryPreferencesDataStore())
 
@@ -118,5 +97,31 @@ class SubtitleSelectionStoreTest {
         store.removeByFolder(2L)
         assertEquals(keep, store.find(keep.audioUri, keep.folderId, keep.relativePath))
         assertNull(store.find(drop.audioUri, drop.folderId, drop.relativePath))
+    }
+    @Test
+    fun clearingRestoredAliasRemovesOnlyTheCorrectFolder() = runBlocking {
+        val data = InMemoryPreferencesDataStore()
+        val store = SubtitleSelectionStore(data)
+        val original = selection("old", 1L, "a.wav")
+        val other = selection("other", 2L, "a.wav")
+        store.save(original)
+        store.save(other)
+        assertEquals(original, store.find("new", 1L, "a.wav"))
+        store.remove("new", 1L, "a.wav")
+        val reopened = SubtitleSelectionStore(data)
+        assertNull(reopened.find("new", 1L, "a.wav"))
+        assertNull(reopened.find("old", 1L, "a.wav"))
+        assertEquals(other, reopened.find("other", 2L, "a.wav"))
+    }
+
+    @Test
+    fun rebindingAnAliasReplacesItsOldKey() = runBlocking {
+        val store = newStore()
+        store.save(selection("old", 1L, "a.wav"))
+        val replacement = selection("new", 1L, "a.wav", subtitleUri = "other.lrc")
+        store.save(replacement)
+        assertEquals(replacement, store.find("old", 1L, "a.wav"))
+        store.remove("new")
+        assertNull(store.find("old", 1L, "a.wav"))
     }
 }

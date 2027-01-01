@@ -1,12 +1,7 @@
 package com.rinplayer.app.ui
 
-import android.Manifest
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -23,6 +18,9 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -49,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -70,7 +69,7 @@ import com.rinplayer.app.ui.playlist.PlaylistsScreen
 import com.rinplayer.app.ui.playlist.RecentScreen
 import com.rinplayer.app.ui.settings.SettingsScreen
 import com.rinplayer.app.ui.theme.RinTheme
-import com.rinplayer.app.util.CoverArtColorCache
+import com.rinplayer.app.ui.components.rememberAudioCover
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.haze
@@ -85,9 +84,23 @@ import kotlin.math.roundToInt
 fun RinApp() {
     val context = LocalContext.current
     val navController = rememberNavController()
+    val scanner: FolderScanViewModel = viewModel()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(scanner) {
+        scanner.results.collect { notice ->
+            val retry = notice.retryFolderId
+            val result = snackbar.showSnackbar(
+                message = notice.text,
+                actionLabel = retry?.let { context.getString(R.string.action_retry) },
+                duration = androidx.compose.material3.SnackbarDuration.Short
+            )
+            if (retry != null && result == SnackbarResult.ActionPerformed) scanner.refresh(retry)
+        }
+    }
 
     // 主题设置
     val settingsRepo = AppContainer.settingsRepository
+    val animationsEnabled by settingsRepo.animationsEnabledFlow.collectAsState(initial = true)
     val followSystemDark by settingsRepo.followSystemDarkFlow.collectAsState(initial = true)
     val forceDark by settingsRepo.forceDarkFlow.collectAsState(initial = false)
     val dynamicColor by settingsRepo.dynamicColorFlow.collectAsState(initial = true)
@@ -130,8 +143,14 @@ fun RinApp() {
     fun requestThemeToggle(originInWindow: Offset, startRadiusPx: Float) {
         if (themeRevealCaptureInFlight || themeRevealOriginWindow != null) return
         val targetDark = !isDark
+        if (!animationsEnabled) {
+            scope.launch {
+                settingsRepo.setForceDark(targetDark)
+                if (!targetDark) settingsRepo.setFollowSystemDark(false)
+            }
+            return
+        }
         themeRevealCaptureInFlight = true
-        val activity = context as? android.app.Activity
         val captureView = activity?.window?.decorView?.rootView ?: android.view.View(context)
         scope.launch {
             awaitStableDraw(captureView)
@@ -159,19 +178,9 @@ fun RinApp() {
         themeRevealFallbackColorArgb = null
     }
 
-    // 封面种子色：跟随封面取主题色开启时，用当前曲目封面主色作为全局主题种子；
-    // 无封面或未开启时回退到手动选定的主题色（照搬示例 effectiveSeedHex 逻辑）
-    val currentSongByCover by PlayerManager.currentSong.collectAsState()
-    var coverSeedHex by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(currentSongByCover?.uri) {
-        val uri = currentSongByCover?.uri
-        coverSeedHex = null
-        if (uri != null) {
-            coverSeedHex = withContext(Dispatchers.IO) {
-                CoverArtColorCache.seedColorHex(context, uri)
-            }
-        }
-    }
+    val currentSong by PlayerManager.currentSong.collectAsState()
+    val artwork = rememberAudioCover(currentSong?.uri, color = true)
+    val coverSeedHex = artwork?.seed?.let { "%06X".format(it and 0xFFFFFF) }
     val effectiveSeedHex = if (dynamicColor) (coverSeedHex ?: seedColor) else seedColor
     val hazeState = remember { HazeState() }
 
@@ -219,10 +228,16 @@ fun RinApp() {
             )
 
             // 迷你播放器可见时预留高度（照搬示例 LocalMiniPlayerHeight）
-            val miniPlayerVisible = PlayerManager.currentSong.collectAsState().value != null && !showNowPlaying
+            val miniPlayerVisible = currentSong != null && !showNowPlaying
             val reservedMiniPlayerHeight = if (miniPlayerVisible) MiniPlayerDefaults.Height else 0.dp
-            CompositionLocalProvider(LocalMiniPlayerHeight provides reservedMiniPlayerHeight) {
+            CompositionLocalProvider(
+                LocalMiniPlayerHeight provides reservedMiniPlayerHeight,
+                LocalAnimationsEnabled provides animationsEnabled,
+                LocalFolderScan provides scanner,
+                LocalPlayingCover provides artwork
+            ) {
                 Scaffold(
+                    snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = reservedMiniPlayerHeight)) },
                     containerColor = if (backgroundImageUri == null) {
                         MaterialTheme.colorScheme.background
                     } else Color.Transparent,
@@ -246,6 +261,8 @@ fun RinApp() {
                         NavHost(
                             navController = navController,
                             startDestination = Destinations.Home.route,
+                            enterTransition = { if (animationsEnabled) fadeIn() else EnterTransition.None },
+                            exitTransition = { if (animationsEnabled) fadeOut() else ExitTransition.None },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(innerPadding)
@@ -266,10 +283,7 @@ fun RinApp() {
                                     onOpenFavorites = { navController.navigate(Destinations.Favorites.route) },
                                     onOpenRecent = { navController.navigate(Destinations.Recent.route) },
                                     onOpenPlaylists = { navController.navigate(Destinations.Playlists.route) },
-                                    onOpenPlayer = { showNowPlaying = true },
-                                    onResumePlayback = {
-                                        showNowPlaying = true
-                                    }
+                                    onOpenPlayer = { showNowPlaying = true }
                                 )
                             }
                             composable(Destinations.Settings.route) {
@@ -322,12 +336,12 @@ fun RinApp() {
 
                         // Mini player（照搬示例：底部对齐 + 滑入滑出）
                         AnimatedVisibility(
-                            visible = PlayerManager.currentSong.collectAsState().value != null && !showNowPlaying,
+                            visible = miniPlayerVisible,
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .padding(bottom = innerPadding.calculateBottomPadding()),
-                            enter = slideInVertically(tween(220, easing = FastOutSlowInEasing), initialOffsetY = { it / 2 }) + fadeIn(tween(180)),
-                            exit = slideOutVertically(tween(180, easing = FastOutSlowInEasing), targetOffsetY = { it / 2 }) + fadeOut(tween(120))
+                            enter = if (animationsEnabled) slideInVertically(tween(220, easing = FastOutSlowInEasing), initialOffsetY = { it / 2 }) + fadeIn(tween(180)) else EnterTransition.None,
+                            exit = if (animationsEnabled) slideOutVertically(tween(180, easing = FastOutSlowInEasing), targetOffsetY = { it / 2 }) + fadeOut(tween(120)) else ExitTransition.None
                         ) {
                             MiniPlayer(
                                 onExpand = { showNowPlaying = true },
@@ -336,24 +350,24 @@ fun RinApp() {
                         }
                     }
                 }
-            } // CompositionLocalProvider
 
-            // 全屏播放页（强制深色 + 封面种子色 双层主题）
-            AnimatedVisibility(
-                visible = showNowPlaying,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut()
-            ) {
-                RinTheme(
-                    followSystemDark = false,
-                    forceDark = true,
-                    dynamicColor = false,
-                    seedColorHex = effectiveSeedHex,
-                    paletteStyle = paletteStyle
+                // 全屏播放页（强制深色 + 封面种子色 双层主题）
+                AnimatedVisibility(
+                    visible = showNowPlaying,
+                    enter = if (animationsEnabled) slideInVertically { it } + fadeIn() else EnterTransition.None,
+                    exit = if (animationsEnabled) slideOutVertically { it } + fadeOut() else ExitTransition.None
                 ) {
-                    PlayerScreen(
-                        onClose = { showNowPlaying = false }
-                    )
+                    RinTheme(
+                        followSystemDark = false,
+                        forceDark = true,
+                        dynamicColor = false,
+                        seedColorHex = effectiveSeedHex,
+                        paletteStyle = paletteStyle
+                    ) {
+                        PlayerScreen(
+                            onClose = { showNowPlaying = false }
+                        )
+                    }
                 }
             }
 

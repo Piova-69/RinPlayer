@@ -10,6 +10,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.rinplayer.app.AppContainer
 import com.rinplayer.app.R
 import com.rinplayer.app.domain.model.Folder
+import com.rinplayer.app.ui.LocalFolderScan
 import com.rinplayer.app.ui.settings.miuix.MiuixSettingsDialog
 import com.rinplayer.app.ui.settings.miuix.MiuixSettingsTextButton
 import com.rinplayer.app.ui.settings.miuix.MiuixSettingsTextField
@@ -31,7 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 文件夹操作三点菜单：重命名（仅应用内）+ 更换封面 + 删除（仅应用内）。
+ * 文件夹操作三点菜单：刷新、重命名（仅应用内）+ 更换封面 + 删除（仅应用内）。
  */
 @Composable
 fun FolderMenu(
@@ -66,6 +68,16 @@ fun FolderMenu(
         expanded = expanded,
         onDismissRequest = onDismiss
     ) {
+        val scanner = LocalFolderScan.current
+        val progress by scanner.progress.collectAsState()
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.action_refresh)) },
+            enabled = progress == null,
+            onClick = {
+                onDismiss()
+                scanner.refresh(folder.id)
+            }
+        )
         DropdownMenuItem(
             text = { Text(stringResource(R.string.action_rename)) },
             onClick = {

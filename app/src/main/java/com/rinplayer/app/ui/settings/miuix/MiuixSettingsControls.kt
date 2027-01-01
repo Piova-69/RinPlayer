@@ -1,5 +1,6 @@
 package com.rinplayer.app.ui.settings.miuix
 
+import com.rinplayer.app.ui.LocalAnimationsEnabled
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -283,7 +284,7 @@ internal fun MiuixSettingsSegmentedTabs(
         val tabWidth = maxWidth / labels.size.toFloat()
         val indicatorOffset by animateDpAsState(
             targetValue = tabWidth * safeSelectedIndex.toFloat(),
-            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = if (LocalAnimationsEnabled.current) 360 else 0, easing = FastOutSlowInEasing),
             label = "miuix_segmented_tab_indicator"
         )
 
@@ -308,7 +309,7 @@ internal fun MiuixSettingsSegmentedTabs(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    animationSpec = tween(durationMillis = if (LocalAnimationsEnabled.current) 220 else 0, easing = FastOutSlowInEasing),
                     label = "miuix_segmented_tab_content"
                 )
                 Box(

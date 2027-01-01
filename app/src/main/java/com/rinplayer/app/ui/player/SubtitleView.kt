@@ -16,20 +16,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.times
 import androidx.compose.ui.unit.sp
-import com.rinplayer.app.subtitle.SubtitleIndex
 import com.rinplayer.app.subtitle.model.SubtitleLine
+import com.rinplayer.app.ui.LocalAnimationsEnabled
 import kotlin.math.abs
 
 /**
@@ -38,15 +34,13 @@ import kotlin.math.abs
 @Composable
 fun SubtitleView(
     lines: List<SubtitleLine>,
-    positionMs: Long,
-    offsetMs: Long = 0L,
+    currentIndex: Int,
+    modifier: Modifier = Modifier,
     fontSizeScale: Float = 1f,
     textColor: Color = Color.White,
     bgAlpha: Float = 0f,
     position: String = "bottom",
-    emptyText: String = "暂无字幕",
-    modifier: Modifier = Modifier,
-    onLineClick: ((SubtitleLine) -> Unit)? = null
+    emptyText: String = "暂无字幕"
 ) {
     if (lines.isEmpty()) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
@@ -60,9 +54,7 @@ fun SubtitleView(
     }
 
     val listState = rememberLazyListState()
-    val currentIndex = remember(lines, positionMs, offsetMs) {
-        SubtitleIndex.findCurrentIndex(lines, positionMs, offsetMs)
-    }
+    val animations = LocalAnimationsEnabled.current
 
     // 自动滚动到当前句。当前句显示在第二行（上方可见前一句，下方可见后两句）。
     BoxWithConstraints(modifier = modifier) {
@@ -77,9 +69,10 @@ fun SubtitleView(
         }
         val bottomPad = (containerHeight - topPad).coerceAtLeast(lineHeight * 2f)
 
-        LaunchedEffect(currentIndex) {
+        LaunchedEffect(lines, currentIndex, animations) {
             if (currentIndex in lines.indices && !listState.isScrollInProgress) {
-                listState.animateScrollToItem(currentIndex.coerceAtLeast(0))
+                if (animations) listState.animateScrollToItem(currentIndex)
+                else listState.scrollToItem(currentIndex)
             }
         }
 
@@ -98,14 +91,14 @@ fun SubtitleView(
             itemsIndexed(lines) { index, line ->
                 val isActive = index == currentIndex
                 val distance = abs(index - currentIndex)
-                val alpha by animateFloatAsState(
-                    targetValue = when {
-                        isActive -> 1f
-                        distance <= 1 -> 0.55f
-                        else -> 0.35f
-                    },
-                    label = "subtitle_alpha"
-                )
+                val target = when {
+                    isActive -> 1f
+                    distance <= 1 -> 0.55f
+                    else -> 0.35f
+                }
+                val alpha = if (animations) {
+                    animateFloatAsState(target, label = "subtitle_alpha").value
+                } else target
                 Text(
                     text = line.text,
                     color = if (isActive) textColor else textColor.copy(alpha = alpha),
@@ -120,31 +113,4 @@ fun SubtitleView(
             }
         }
     }
-}
-
-@Composable
-fun SubtitleContainer(
-    position: String,
-    lines: List<SubtitleLine>,
-    positionMs: Long,
-    offsetMs: Long = 0L,
-    fontSizeScale: Float = 1f,
-    textColor: Color = Color.White,
-    bgAlpha: Float = 0f,
-    emptyText: String = "暂无字幕",
-    modifier: Modifier = Modifier,
-    onLineClick: ((SubtitleLine) -> Unit)? = null
-) {
-    SubtitleView(
-        lines = lines,
-        positionMs = positionMs,
-        offsetMs = offsetMs,
-        fontSizeScale = fontSizeScale,
-        textColor = textColor,
-        bgAlpha = bgAlpha,
-        position = position,
-        emptyText = emptyText,
-        modifier = modifier,
-        onLineClick = onLineClick
-    )
 }

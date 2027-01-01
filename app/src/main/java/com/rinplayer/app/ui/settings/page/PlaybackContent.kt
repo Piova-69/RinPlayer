@@ -10,10 +10,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.rinplayer.app.AppContainer
 import com.rinplayer.app.R
+import com.rinplayer.app.core.player.PlayerManager
+import com.rinplayer.app.ui.components.SleepTimerDialog
+import com.rinplayer.app.ui.components.label
 import com.rinplayer.app.ui.settings.miuix.MiuixSettingsSectionCard
 import com.rinplayer.app.ui.settings.miuix.MiuixSettingsSlider
 import com.rinplayer.app.ui.settings.miuix.MiuixSettingsSwitch
@@ -123,7 +125,7 @@ private fun PlaybackGeneralSection() {
 private fun PlaybackSleepSection() {
     val scope = rememberCoroutineScope()
     val settings = AppContainer.settingsRepository
-    val sleepTimer by settings.sleepTimerMinutesFlow.collectAsState(initial = 0)
+    val sleepTimer by PlayerManager.sleepTimerManager.timerState.collectAsState()
     val skipIntroMs by settings.skipIntroMsFlow.collectAsState(initial = 0L)
     val skipOutroMs by settings.skipOutroMsFlow.collectAsState(initial = 0L)
 
@@ -132,17 +134,8 @@ private fun PlaybackSleepSection() {
     MiuixSettingsSectionCard {
         SettingsListItem(
             title = stringResource(R.string.setting_sleep_timer),
-            subtitle = if (sleepTimer <= 0) stringResource(R.string.setting_sleep_timer_off)
-            else stringResource(R.string.sleep_timer_minutes, sleepTimer),
-            onClick = { showSleepTimerDialog = true },
-            trailingContent = {
-                Text(
-                    text = if (sleepTimer <= 0) stringResource(R.string.setting_sleep_timer_off)
-                    else "${sleepTimer}min",
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
+            subtitle = sleepTimer.label(),
+            onClick = { showSleepTimerDialog = true }
         )
         SettingsListItem(
             title = stringResource(R.string.setting_skip_intro),
@@ -185,21 +178,7 @@ private fun PlaybackSleepSection() {
     }
 
     if (showSleepTimerDialog) {
-        ChoiceRowDialog(
-            title = stringResource(R.string.setting_sleep_timer),
-            options = listOf(
-                "0" to stringResource(R.string.setting_sleep_timer_off),
-                "15" to stringResource(R.string.sleep_timer_minutes, 15),
-                "30" to stringResource(R.string.sleep_timer_minutes, 30),
-                "45" to stringResource(R.string.sleep_timer_minutes, 45),
-                "60" to stringResource(R.string.sleep_timer_minutes, 60),
-                "90" to stringResource(R.string.sleep_timer_minutes, 90),
-                "120" to stringResource(R.string.sleep_timer_minutes, 120)
-            ),
-            selected = sleepTimer.toString(),
-            onSelect = { scope.launch { settings.setSleepTimerMinutes(it.toInt()) } },
-            onDismiss = { showSleepTimerDialog = false }
-        )
+        SleepTimerDialog { showSleepTimerDialog = false }
     }
 }
 

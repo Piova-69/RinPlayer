@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
@@ -27,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
@@ -46,8 +44,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -71,7 +67,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rinplayer.app.AppContainer
 import com.rinplayer.app.R
-import com.rinplayer.app.data.db.entity.FolderEntity
+import com.rinplayer.app.core.player.PlayerManager
+import com.rinplayer.app.ui.LocalFolderScan
+import com.rinplayer.app.ui.initialScanLocation
+import com.rinplayer.app.ui.components.rememberAudioCover
 import com.rinplayer.app.domain.model.AudioFile
 import com.rinplayer.app.ui.components.performHapticFeedback
 import com.rinplayer.app.util.PlaybackLauncher
@@ -86,22 +85,21 @@ fun HomeScreen(
     onOpenFavorites: () -> Unit,
     onOpenRecent: () -> Unit,
     onOpenPlaylists: () -> Unit,
-    onOpenPlayer: () -> Unit,
-    onResumePlayback: () -> Unit
+    onOpenPlayer: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val homeViewModel: HomeViewModel = viewModel()
     val folders by homeViewModel.folders.collectAsState()
-    val recentSongs by AppContainer.recentRepository.observeRecent().collectAsState(initial = emptyList())
+    val recentSongs by remember { AppContainer.recentRepository.observeRecent() }
+        .collectAsState(initial = emptyList())
     val lastPlayedUri by AppContainer.settingsRepository.lastPlayedUriFlow.collectAsState(initial = "")
-    val lastPlayedPosition by AppContainer.settingsRepository.lastPlayedPositionFlow.collectAsState(initial = 0L)
+    val rememberPosition by AppContainer.settingsRepository.rememberPositionFlow.collectAsState(initial = true)
     val lastPlayedDuration by AppContainer.settingsRepository.lastPlayedDurationFlow.collectAsState(initial = 0L)
-    val currentSong by com.rinplayer.app.core.player.PlayerManager.currentSong.collectAsState()
-
-    var scanningFolder by remember { mutableStateOf<FolderEntity?>(null) }
-    var scanMessage by remember { mutableStateOf<String?>(null) }
-    val snackbarHostState = remember { SnackbarHostState() }
+    val currentSong by PlayerManager.currentSong.collectAsState()
+    val scanner = LocalFolderScan.current
+    val scanProgress by scanner.progress.collectAsState()
+    val defaultUri by AppContainer.settingsRepository.defaultScanUriFlow.collectAsState(initial = "")
 
     // 权限申请（读取媒体 + 通知）
     val storagePermissionLauncher = rememberLauncherForActivityResult(
@@ -126,27 +124,10 @@ fun HomeScreen(
     // SAF 文件夹授权
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val folder = withContext(Dispatchers.IO) {
-                    AppContainer.folderRepository.grantFolder(uri)
-                }
-                if (folder != null) {
-                    scanningFolder = folder
-                    val count = withContext(Dispatchers.IO) {
-                        AppContainer.folderRepository.scanFolder(folder)
-                    }
-                    scanningFolder = null
-                    scanMessage = context.getString(R.string.home_scan_done, count)
-                    snackbarHostState.showSnackbar(scanMessage ?: "")
-                }
-            }
-        }
-    }
+    ) { uri -> if (uri != null) scanner.scan(uri) }
 
     // 继续播放：优先当前播放，否则最近播放
-    val continueSong = remember(currentSong, recentSongs) {
+    val continueSong = remember(currentSong, recentSongs, lastPlayedUri, lastPlayedDuration) {
         if (currentSong != null) currentSong
         else recentSongs.firstOrNull { it.uri == lastPlayedUri }?.let {
             AudioFile(
@@ -171,11 +152,19 @@ fun HomeScreen(
             LargeTopAppBar(
                 title = { Text(stringResource(R.string.home_title)) },
                 actions = {
-                    if (scanningFolder != null) {
+                    val progress = scanProgress
+                    if (progress != null) {
+                        if (progress.total > 0) {
+                            Text(
+                                text = stringResource(R.string.home_scan_progress, progress.processed, progress.total),
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
+                        }
                         CircularProgressIndicator(modifier = Modifier.padding(end = 16.dp).size(24.dp))
                     } else {
                         FilledTonalButton(
-                            onClick = { folderPicker.launch(null) },
+                            onClick = { folderPicker.launch(initialScanLocation(defaultUri)) },
                             modifier = Modifier.padding(end = 8.dp)
                         ) {
                             Icon(Icons.Outlined.Add, contentDescription = null)
@@ -186,13 +175,12 @@ fun HomeScreen(
                 },
                 scrollBehavior = scrollBehavior,
                 windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.largeTopAppBarColors(
+                colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent,
                     scrolledContainerColor = Color.Transparent
                 )
             )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        }
     ) { padding ->
         LazyColumn(
             state = homeViewModel.listState,
@@ -205,23 +193,32 @@ fun HomeScreen(
             item {
                 ContinueCard(
                     song = continueSong,
-                    positionMs = if (currentSong?.uri == continueSong?.uri) {
-                        com.rinplayer.app.core.player.PlayerManager.positionMs.collectAsState().value
-                    } else lastPlayedPosition,
-                    durationMs = continueSong?.durationMs ?: lastPlayedDuration,
+                    positionMs = when {
+                        currentSong != null -> PlayerManager.positionMs.collectAsState().value
+                        continueSong != null && rememberPosition -> remember(lastPlayedUri) {
+                            AppContainer.playbackPositionRepository.observePosition(lastPlayedUri)
+                        }.collectAsState(initial = null).value ?: 0L
+                        else -> 0L
+                    },
+                    durationMs = if (currentSong != null) PlayerManager.durationMs.collectAsState().value
+                        else lastPlayedDuration,
                     onResume = {
-                        val cs = continueSong
-                        if (cs != null) {
+                        val song = continueSong
+                        if (currentSong != null) {
+                            PlayerManager.play()
+                            onOpenPlayer()
+                        } else if (song != null) {
                             scope.launch {
-                                // 从所在文件夹恢复完整队列，保证切歌可用
-                                val folderQueue = withContext(Dispatchers.IO) {
-                                    AppContainer.folderRepository.getFolderAudio(cs.folderId)
+                                val queue = withContext(Dispatchers.IO) {
+                                    AppContainer.folderRepository.getFolderAudio(song.folderId)
                                 }
-                                val queue = folderQueue.ifEmpty { listOf(cs) }
-                                val idx = queue.indexOfFirst { it.uri == cs.uri }.coerceAtLeast(0)
-                                PlaybackLauncher.play(context, queue, idx)
+                                val index = queue.indexOfFirst {
+                                    it.uri == song.uri || it.relativePath == song.relativePath
+                                }
+                                if (index >= 0) PlaybackLauncher.play(context, queue, index)
+                                else PlaybackLauncher.play(context, listOf(song))
+                                onOpenPlayer()
                             }
-                            onResumePlayback()
                         }
                     }
                 )
@@ -308,18 +305,7 @@ private fun ContinueCard(
     durationMs: Long,
     onResume: () -> Unit
 ) {
-    val context = LocalContext.current
-    var cover by remember(song?.uri) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(song?.uri) {
-        cover = if (song != null) {
-            withContext(Dispatchers.IO) {
-                com.rinplayer.app.util.MediaMetadataHelper.extractCoverFromUri(
-                    context,
-                    android.net.Uri.parse(song.uri)
-                )
-            }
-        } else null
-    }
+    val cover = rememberAudioCover(song?.uri)?.bitmap
 
     Card(
         modifier = Modifier

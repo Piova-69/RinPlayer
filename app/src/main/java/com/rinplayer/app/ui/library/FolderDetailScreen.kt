@@ -5,13 +5,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -23,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,12 +38,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.rinplayer.app.AppContainer
 import com.rinplayer.app.R
+import com.rinplayer.app.ui.LocalFolderScan
 import com.rinplayer.app.domain.model.AudioFile
 import com.rinplayer.app.ui.components.AudioFileRow
 import com.rinplayer.app.util.PlaybackLauncher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,20 +51,15 @@ fun FolderDetailScreen(
     onOpenPlayer: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var songs by remember { mutableStateOf<List<AudioFile>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    val library by remember(folderId) { AppContainer.folderRepository.observeFolderAudio(folderId) }
+        .collectAsState(initial = null)
+    val songs = library.orEmpty()
+    val progress by LocalFolderScan.current.progress.collectAsState()
+    val scanning = progress?.takeIf { it.folderId == folderId }
     var songToAdd by remember { mutableStateOf<AudioFile?>(null) }
     var showMenu by remember { mutableStateOf(false) }
-    val folder by AppContainer.folderRepository.observeFolder(folderId).collectAsState(initial = null)
-
-    LaunchedEffect(folderId) {
-        loading = true
-        songs = withContext(Dispatchers.IO) {
-            AppContainer.folderRepository.getFolderAudio(folderId)
-        }
-        loading = false
-    }
+    val folder by remember(folderId) { AppContainer.folderRepository.observeFolder(folderId) }
+        .collectAsState(initial = null)
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
@@ -85,7 +78,15 @@ fun FolderDetailScreen(
                     }
                 },
                 actions = {
-                    if (folder != null) {
+                    if (scanning != null) {
+                        if (scanning.total > 0) {
+                            Text(
+                                stringResource(R.string.home_scan_progress, scanning.processed, scanning.total),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp))
+                    } else if (folder != null) {
                         Box {
                             IconButton(onClick = { showMenu = true }) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.list_more))
@@ -101,14 +102,14 @@ fun FolderDetailScreen(
                 },
                 scrollBehavior = scrollBehavior,
                 windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.largeTopAppBarColors(
+                colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent,
                     scrolledContainerColor = Color.Transparent
                 )
             )
         }
     ) { padding ->
-        if (loading) {
+        if (library == null) {
             CircularProgressIndicator(modifier = Modifier.fillMaxSize().padding(padding))
         } else if (songs.isEmpty()) {
             androidx.compose.foundation.layout.Box(
@@ -116,7 +117,7 @@ fun FolderDetailScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = stringResource(R.string.home_scan_empty),
+                    text = stringResource(if (scanning != null) R.string.home_scanning else R.string.home_scan_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -126,17 +127,17 @@ fun FolderDetailScreen(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(bottom = 96.dp)
             ) {
-                items(songs, key = { it.uri }) { song ->
+                itemsIndexed(songs, key = { _, song -> song.uri }) { index, song ->
                     AudioFileRow(
                         song = song,
                         onClick = {
-                            PlaybackLauncher.play(context, songs, songs.indexOfFirst { it.uri == song.uri })
+                            PlaybackLauncher.play(context, songs, index)
                             onOpenPlayer()
                         },
                         trailing = {
                             IconButton(onClick = { songToAdd = song }) {
                                 Icon(
-                                    Icons.Outlined.PlaylistAdd,
+                                    Icons.AutoMirrored.Outlined.PlaylistAdd,
                                     contentDescription = stringResource(R.string.list_add_to_playlist)
                                 )
                             }

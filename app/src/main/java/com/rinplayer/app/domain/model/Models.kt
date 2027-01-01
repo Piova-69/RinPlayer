@@ -52,15 +52,25 @@ data class Folder(
     val displayTitle: String get() = customName?.takeIf { it.isNotBlank() } ?: displayName
 }
 
-data class PlaylistSong(
-    val uri: String,
-    val folderId: Long,
-    val relativePath: String,
-    val fileName: String,
+interface AudioReference {
+    val uri: String
+    val folderId: Long
+    val relativePath: String
+    val fileName: String
     val fileHash: String
-) {
+}
+
+data class PlaylistSong(
+    override val uri: String,
+    override val folderId: Long,
+    override val relativePath: String,
+    override val fileName: String,
+    override val fileHash: String,
+    val id: Long = 0
+) : AudioReference {
     companion object {
         fun fromEntity(entity: PlaylistSongEntity): PlaylistSong = PlaylistSong(
+            id = entity.id,
             uri = entity.uri,
             folderId = entity.folderId,
             relativePath = entity.relativePath,
@@ -71,12 +81,12 @@ data class PlaylistSong(
 }
 
 data class FavoriteSong(
-    val uri: String,
-    val folderId: Long,
-    val relativePath: String,
-    val fileName: String,
-    val fileHash: String
-) {
+    override val uri: String,
+    override val folderId: Long,
+    override val relativePath: String,
+    override val fileName: String,
+    override val fileHash: String
+) : AudioReference {
     companion object {
         fun fromEntity(entity: FavoriteEntity): FavoriteSong = FavoriteSong(
             uri = entity.uri,
@@ -89,13 +99,13 @@ data class FavoriteSong(
 }
 
 data class RecentSong(
-    val uri: String,
-    val folderId: Long,
-    val relativePath: String,
-    val fileName: String,
-    val fileHash: String,
+    override val uri: String,
+    override val folderId: Long,
+    override val relativePath: String,
+    override val fileName: String,
+    override val fileHash: String,
     val playedAt: Long
-) {
+) : AudioReference {
     companion object {
         fun fromEntity(entity: RecentEntity): RecentSong = RecentSong(
             uri = entity.uri,

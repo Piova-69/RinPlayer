@@ -78,6 +78,7 @@ class FolderMetaStore(private val context: Context) {
 
     suspend fun setDefaultCoverUri(folderId: Long, uri: String?) {
         val current = getDefaultCoverUris().toMutableMap()
+        if (current[folderId] == uri) return
         if (uri == null) current.remove(folderId) else current[folderId] = uri
         context.folderMetaDataStore.edit { it[Keys.DEFAULT_COVER_URIS] = jsonToString(current) }
     }

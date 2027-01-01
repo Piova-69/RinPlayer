@@ -5,6 +5,13 @@ import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Timeline
+import com.rinplayer.app.AppContainer
+import com.rinplayer.app.domain.model.RecentSong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.rinplayer.app.domain.model.AudioFile
@@ -30,7 +37,6 @@ enum class RepeatMode { OFF, ALL, ONE }
  */
 object PlayerManager {
 
-    private lateinit var appContext: Context
     private var player: ExoPlayer? = null
     private var positionRepository: PlaybackPositionRepository? = null
     private var settingsRepository: SettingsRepository? = null
@@ -71,8 +77,9 @@ object PlayerManager {
     private val _error = MutableStateFlow<PlaybackException?>(null)
     val error: StateFlow<PlaybackException?> = _error.asStateFlow()
 
-    private var positionSaveJob: Job? = null
-    private var skipWatchJob: Job? = null
+    private val historyLock = Mutex()
+    private var startPositionJob: Job? = null
+    private var defaultsJob: Job? = null
     private var positionPollJob: Job? = null
 
     private var pendingQueue: List<AudioFile>? = null
@@ -81,10 +88,9 @@ object PlayerManager {
     private val _playerReady = MutableStateFlow(false)
     val playerReady: StateFlow<Boolean> = _playerReady.asStateFlow()
 
-    val sleepTimerManager = SleepTimerManager(scope)
+    val sleepTimerManager = SleepTimerManager(scope, ::pause, ::applyTimerMode)
 
     fun initialize(context: Context) {
-        appContext = context.applicationContext
         positionRepository = PlaybackPositionRepository(context)
         settingsRepository = SettingsRepository(context)
     }
@@ -117,208 +123,236 @@ object PlayerManager {
     fun attachPlayer(exoPlayer: ExoPlayer) {
         DiagLog.d("Player", "attachPlayer player=${System.identityHashCode(exoPlayer)}")
         if (player === exoPlayer) return
-        player?.removeListener(playerListener)
+        if (player != null) detachPlayer()
         player = exoPlayer
         exoPlayer.addListener(playerListener)
         _playerReady.value = true
-        applyPendingPlay()
+        applyTimerMode(sleepTimerManager.timerState.value.run { mode.takeIf { isActive } })
+        pendingQueue?.let { songs ->
+            pendingQueue = null
+            startQueue(exoPlayer, songs, pendingStartIndex)
+        }
+    }
+
+    internal fun detachPlayer() {
+        player?.removeListener(playerListener)
+        player = null
+        positionPollJob?.cancel()
+        startPositionJob?.cancel()
+        defaultsJob?.cancel()
+        _playerReady.value = false
+        _isPlaying.value = false
+        _isBuffering.value = false
     }
 
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            DiagLog.d("Player", "onMediaItemTransition reason=$reason idx=${player?.currentMediaItemIndex}")
-            syncCurrentFromPlayer()
-            handleSkipIntro()
-            sleepTimerManager.onTrackEnded()
+            val exo = player ?: return
+            val previous = _currentSong.value
+            val natural = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+            startPositionJob?.cancel()
+            val index = exo.currentMediaItemIndex
+            val song = if (mediaItem != null) _queue.value.getOrNull(index) else null
+            selectSong(song, index)
+            if (song == null) return
+            publishPosition()
+            if (natural) {
+                previous?.let { writePosition(it, 0L) }
+                sleepTimerManager.onTrackEnded(queueEnded = false)
+            }
+            // 替换整个列表时由 startQueue 统一处理初始位置。
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                startAtSavedOrIntro(song, restore = false)
+            }
             recordPlayback()
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                startPositionJob?.cancel()
+                if (newPosition.mediaItemIndex != oldPosition.mediaItemIndex) {
+                    _queue.value.getOrNull(oldPosition.mediaItemIndex)?.let { writePosition(it, oldPosition.positionMs) }
+                }
+            }
+            publishPosition()
+        }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) = publishPosition()
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                sleepTimerManager.onTrackEnded(queueEnded = false)
+            }
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            _playbackSpeed.value = playbackParameters.speed
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             _isBuffering.value = playbackState == Player.STATE_BUFFERING
+            publishPosition()
             when (playbackState) {
-                Player.STATE_BUFFERING -> DiagLog.d("Player", "state=BUFFERING")
-                Player.STATE_READY -> DiagLog.d("Player", "state=READY pos=${player?.currentPosition} dur=${player?.duration}")
+                Player.STATE_IDLE, Player.STATE_BUFFERING -> Unit
+                Player.STATE_READY -> _error.value = null
                 Player.STATE_ENDED -> {
-                    DiagLog.d("Player", "state=ENDED")
                     _isPlaying.value = false
+                    _currentSong.value?.let { writePosition(it, 0L) }
+                    sleepTimerManager.onTrackEnded(queueEnded = true)
                 }
-                Player.STATE_IDLE -> DiagLog.d("Player", "state=IDLE")
             }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            DiagLog.d("Player", "isPlaying=$isPlaying")
             _isPlaying.value = isPlaying
+            publishPosition()
+            positionPollJob?.cancel()
             if (isPlaying) {
-                recordPlayback()
-                startPositionSaving()
                 startPositionPolling()
-            } else {
-                stopPositionSaving()
-                stopPositionPolling()
+            } else if (player?.playbackState != Player.STATE_ENDED) {
+                savePositionNow()
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            DiagLog.e("Player", "onPlayerError code=${error.errorCode} msg=${error.message}", error)
+            DiagLog.e("Player", "onPlayerError code=${error.errorCode}", error)
             _error.value = error
             _isPlaying.value = false
         }
     }
 
-    // ---- 队列操作 ----
     fun playQueue(songs: List<AudioFile>, startIndex: Int = 0) {
-        DiagLog.d("Player", "playQueue size=${songs.size} start=$startIndex playerReady=$_playerReady")
+        val song = songs.getOrNull(startIndex) ?: return
+        startPositionJob?.cancel()
+        defaultsJob?.cancel()
         val exo = player
-        if (songs.isEmpty()) return
-        applyPlaybackDefaults()
         if (exo == null) {
             pendingQueue = songs
             pendingStartIndex = startIndex
             _queue.value = songs
-            _currentIndex.value = startIndex
-            _currentSong.value = songs.getOrNull(startIndex)
-            return
+            selectSong(song, startIndex)
+        } else {
+            startQueue(exo, songs, startIndex)
         }
-        val items = songs.map { toMediaItem(it) }
-        exo.setMediaItems(items, startIndex, 0L)
+    }
+
+    private fun startQueue(exo: ExoPlayer, songs: List<AudioFile>, index: Int) {
+        savePositionNow()
+        // setMediaItems 可以同步触发切换回调，先发布新队列以免用新下标读取旧曲目。
         _queue.value = songs
-        _currentIndex.value = startIndex
-        _currentSong.value = songs.getOrNull(startIndex)
-        exo.prepare()
-        exo.play()
-        schedulePositionRestore(startIndex)
-    }
-
-    private fun applyPendingPlay() {
-        val exo = player ?: return
+        selectSong(songs[index], index)
         applyPlaybackDefaults()
-        val pending = pendingQueue ?: return
-        pendingQueue = null
-        val items = pending.map { toMediaItem(it) }
-        exo.setMediaItems(items, pendingStartIndex, 0L)
-        _queue.value = pending
+        exo.setMediaItems(songs.map(::toMediaItem), index, 0L)
         exo.prepare()
+        startAtSavedOrIntro(songs[index], restore = true)
         exo.play()
-        schedulePositionRestore(pendingStartIndex)
     }
 
-    fun playSong(song: AudioFile, queue: List<AudioFile>? = null) {
-        val effectiveQueue = queue ?: _queue.value.ifEmpty { listOf(song) }
-        val index = effectiveQueue.indexOfFirst { it.uri == song.uri }.let { if (it < 0) 0 else it }
-        playQueue(effectiveQueue, index)
-    }
-
-    fun appendToQueue(songs: List<AudioFile>) {
-        val exo = player ?: return
-        val currentCount = exo.mediaItemCount
-        exo.addMediaItems(songs.map { toMediaItem(it) })
-        _queue.value = _queue.value + songs
-        exo.prepare()
+    private fun selectSong(song: AudioFile?, index: Int) {
+        _currentIndex.value = if (song == null) -1 else index
+        _positionMs.value = 0
+        _durationMs.value = song?.durationMs?.coerceAtLeast(0) ?: 0
+        _error.value = null
+        _currentSong.value = song
     }
 
     fun clearQueue() {
-        player?.let {
-            it.clearMediaItems()
-            it.stop()
-        }
+        pendingQueue = null
+        startPositionJob?.cancel()
+        defaultsJob?.cancel()
+        positionPollJob?.cancel()
+        sleepTimerManager.cancel()
+        player?.clearMediaItems()
+        player?.stop()
         _queue.value = emptyList()
-        _currentIndex.value = -1
-        _currentSong.value = null
-        _positionMs.value = 0L
-        _durationMs.value = 0L
+        selectSong(null, -1)
     }
 
-    // ---- 控制 ----
-    fun play() { player?.play() }
-    fun pause() { player?.pause() }
-    fun togglePlayPause() {
+    fun play() {
         val exo = player ?: return
-        if (exo.isPlaying) exo.pause() else exo.play()
+        if (exo.playbackState == Player.STATE_ENDED) exo.seekToDefaultPosition()
+        exo.play()
+    }
+
+    fun pause() { player?.pause() }
+
+    fun togglePlayPause() {
+        if (player?.isPlaying == true) pause() else play()
     }
 
     fun next() {
         val exo = player ?: return
-        val queue = _queue.value
-        if (queue.isEmpty()) return
-        val currentIdx = _currentIndex.value
-        if (_shuffleEnabled.value) {
-            val idx = randomNextIndex(currentIdx)
-            if (idx >= 0) {
-                exo.seekTo(idx, 0L)
-                exo.play()
-            }
-            return
+        if (exo.hasNextMediaItem()) {
+            exo.seekToNextMediaItem()
+            exo.play()
         }
-        var target = currentIdx + 1
-        if (target >= queue.size) {
-            // 到队尾：按重复模式处理
-            when (_repeatMode.value) {
-                RepeatMode.ONE, RepeatMode.ALL -> target = 0
-                RepeatMode.OFF -> return
-            }
-        }
-        exo.seekTo(target, 0L)
-        exo.play()
     }
 
     fun previous() {
         val exo = player ?: return
-        val queue = _queue.value
-        if (queue.isEmpty()) return
-        val currentIdx = _currentIndex.value
-        // 播放超过 3 秒则回到开头，否则切上一首
         if (exo.currentPosition > 3000L) {
-            exo.seekTo(0L)
-            return
+            seekTo(0L)
+        } else if (exo.hasPreviousMediaItem()) {
+            exo.seekToPreviousMediaItem()
+            exo.play()
         }
-        var target = currentIdx - 1
-        if (target < 0) {
-            when (_repeatMode.value) {
-                RepeatMode.ONE, RepeatMode.ALL -> target = queue.lastIndex
-                RepeatMode.OFF -> return
-            }
-        }
-        exo.seekTo(target, 0L)
-        exo.play()
     }
 
     fun seekTo(positionMs: Long) {
-        player?.seekTo(positionMs.coerceAtLeast(0L))
-    }
-
-    fun seekForward(seconds: Int) {
         val exo = player ?: return
-        exo.seekTo((exo.currentPosition + seconds * 1000L).coerceAtMost(exo.duration))
+        startPositionJob?.cancel()
+        val duration = exo.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        exo.seekTo(positionMs.coerceIn(0L, duration))
+        publishPosition()
+        if (!exo.isPlaying || _positionMs.value == 0L) {
+            _currentSong.value?.let { writePosition(it, _positionMs.value) }
+        }
     }
 
-    fun seekBackward(seconds: Int) {
+    fun seekForward(seconds: Int) = seekTo(livePositionMs() + seconds * 1000L)
+    fun seekBackward(seconds: Int) = seekTo(livePositionMs() - seconds * 1000L)
+
+    /** 单独保留用户的循环选择。播完队列时临时关闭重复，让 Media3 按实际随机顺序走到尾端。 */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun applyTimerMode(mode: SleepTimerMode?) {
         val exo = player ?: return
-        exo.seekTo((exo.currentPosition - seconds * 1000L).coerceAtLeast(0L))
-    }
-
-    fun setRepeatMode(mode: RepeatMode) {
-        _repeatMode.value = mode
-        player?.repeatMode = when (mode) {
+        exo.pauseAtEndOfMediaItems = mode == SleepTimerMode.FINISH_CURRENT
+        exo.repeatMode = if (mode == SleepTimerMode.FINISH_PLAYLIST) Player.REPEAT_MODE_OFF
+        else when (_repeatMode.value) {
             RepeatMode.OFF -> Player.REPEAT_MODE_OFF
             RepeatMode.ALL -> Player.REPEAT_MODE_ALL
             RepeatMode.ONE -> Player.REPEAT_MODE_ONE
         }
     }
 
-    fun cycleRepeatMode() {
-        setRepeatMode(
-            when (_repeatMode.value) {
-                RepeatMode.OFF -> RepeatMode.ALL
-                RepeatMode.ALL -> RepeatMode.ONE
-                RepeatMode.ONE -> RepeatMode.OFF
-            }
-        )
+    fun setRepeatMode(mode: RepeatMode) {
+        _repeatMode.value = mode
+        val timer = sleepTimerManager.timerState.value
+        applyTimerMode(timer.mode.takeIf { timer.isActive })
     }
 
     fun setShuffle(enabled: Boolean) {
         _shuffleEnabled.value = enabled
         player?.shuffleModeEnabled = enabled
+    }
+
+    fun cyclePlaybackMode() {
+        if (_shuffleEnabled.value) {
+            setShuffle(false)
+            setRepeatMode(RepeatMode.OFF)
+        } else when (_repeatMode.value) {
+            RepeatMode.OFF -> setRepeatMode(RepeatMode.ALL)
+            RepeatMode.ALL -> setRepeatMode(RepeatMode.ONE)
+            RepeatMode.ONE -> {
+                setRepeatMode(RepeatMode.ALL)
+                setShuffle(true)
+            }
+        }
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -331,202 +365,118 @@ object PlayerManager {
         player?.volume = volume.coerceIn(0f, 1f)
     }
 
-    // ---- 内部 ----
-    private fun schedulePositionRestore(index: Int) {
-        scope.launch {
-            // 等媒体就绪后恢复位置
-            kotlinx.coroutines.delay(300)
-            restorePositionIfNeeded()
-        }
+    /** 主线程读取真实进度，供字幕在两个进度条采样点之间校时。 */
+    internal fun livePositionMs(): Long = player?.currentPosition?.coerceAtLeast(0L) ?: _positionMs.value
+
+    private fun publishPosition() {
+        val exo = player ?: return
+        _positionMs.value = livePositionMs()
+        _durationMs.value = exo.duration.takeIf { it > 0 }
+            ?: _currentSong.value?.durationMs?.coerceAtLeast(0L) ?: 0L
     }
 
-    private fun applyPlaybackDefaults() {        val settings = settingsRepository ?: return
-        scope.launch {
+    private fun applyPlaybackDefaults() {
+        val settings = settingsRepository ?: return
+        defaultsJob = scope.launch {
             val mode = settings.defaultRepeatModeFlow.first()
             val speed = settings.defaultPlaybackSpeedFlow.first()
-            setRepeatMode(
-                when (mode) {
-                    "repeat_off" -> RepeatMode.OFF
-                    "repeat_one" -> RepeatMode.ONE
-                    else -> RepeatMode.ALL
-                }
-            )
+            setRepeatMode(when (mode) {
+                "repeat_off" -> RepeatMode.OFF
+                "repeat_one" -> RepeatMode.ONE
+                else -> RepeatMode.ALL
+            })
             setPlaybackSpeed(speed)
         }
     }
 
-    private fun toMediaItem(song: AudioFile): MediaItem {        return MediaItem.Builder()
-            .setUri(Uri.parse(song.uri))
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(song.title)
-                    .setArtist(song.artist.ifBlank { null })
-                    .build()
-            )
-            .build()
-    }
-
-    private fun syncCurrentFromPlayer() {
-        val exo = player ?: return
-        val idx = exo.currentMediaItemIndex
-        _currentIndex.value = idx
-        _currentSong.value = _queue.value.getOrNull(idx)
-        _durationMs.value = exo.duration
-    }
-
-    private fun randomNextIndex(current: Int): Int {
-        val size = _queue.value.size
-        if (size <= 1) return -1
-        var idx = current
-        while (idx == current) {
-            idx = (0 until size).random()
-        }
-        return idx
-    }
-
-    private fun startPositionSaving() {
-        stopPositionSaving()
-        positionSaveJob = scope.launch {
-            while (true) {
-                delay(5000)
-                saveCurrentPosition()
-            }
-        }
-        startSkipWatch()
-    }
-
-    private fun stopPositionSaving() {
-        positionSaveJob?.cancel()
-        positionSaveJob = null
-        stopSkipWatch()
-    }
+    private fun toMediaItem(song: AudioFile): MediaItem = MediaItem.Builder()
+        .setMediaId(song.uri)
+        .setUri(Uri.parse(song.uri))
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(song.title)
+                .setArtist(song.artist.ifBlank { null })
+                .build()
+        )
+        .build()
 
     private fun startPositionPolling() {
-        stopPositionPolling()
         positionPollJob = scope.launch {
+            val outro = settingsRepository?.skipOutroMsFlow?.first() ?: 0L
+            var ticks = 0
             while (true) {
-                try {
-                    val exo = player ?: break
-                    _positionMs.value = exo.currentPosition
-                    _durationMs.value = exo.duration
-                } catch (e: Exception) {
-                    DiagLog.e("Player", "positionPolling error", e)
-                    break
+                val exo = player ?: break
+                publishPosition()
+                if (++ticks % 10 == 0) savePositionNow()
+                val duration = _durationMs.value
+                if (outro in 1 until duration && _positionMs.value >= duration - outro) {
+                    if (sleepTimerManager.onTrackEnded(queueEnded = !exo.hasNextMediaItem())) break
+                    if (exo.hasNextMediaItem()) exo.seekToNextMediaItem()
                 }
                 delay(500)
             }
         }
     }
 
-    private fun stopPositionPolling() {
-        positionPollJob?.cancel()
-        positionPollJob = null
-    }
-
-    /** 跳过片头片尾：在播放位置到达片头时长时跳到片头之后；接近片尾时自动跳下一首。 */
-    private fun startSkipWatch() {
-        stopSkipWatch()
+    /** 切歌、手动拖动会取消旧任务，不再用固定延时猜测媒体何时就绪。 */
+    private fun startAtSavedOrIntro(song: AudioFile, restore: Boolean) {
         val settings = settingsRepository ?: return
-        skipWatchJob = scope.launch {
-            // 读取一次片头/片尾设置（避免每次循环读取 DataStore）
-            val skipIntroMs = try { settings.skipIntroMsFlow.first() } catch (e: Exception) { DiagLog.e("Player", "read skipIntro", e); 0L }
-            val skipOutroMs = try { settings.skipOutroMsFlow.first() } catch (e: Exception) { DiagLog.e("Player", "read skipOutro", e); 0L }
-            while (true) {
-                delay(1000)
-                try {
-                    val exo = player ?: continue
-                    if (!exo.isPlaying) continue
-                    val duration = exo.duration
-                    if (duration <= 0) continue
-                    val pos = exo.currentPosition
-                    if (skipIntroMs > 0 && pos < skipIntroMs && pos > 0) {
-                        exo.seekTo(skipIntroMs)
-                        continue
-                    }
-                    if (skipOutroMs > 0 && pos >= duration - skipOutroMs) {
-                        next()
-                        continue
-                    }
-                } catch (e: Exception) {
-                    DiagLog.e("Player", "skipWatch error", e)
-                }
+        val exo = player ?: return
+        startPositionJob?.cancel()
+        startPositionJob = scope.launch {
+            val intro = settings.skipIntroMsFlow.first()
+            val saved = if (restore && settings.rememberPositionFlow.first()) {
+                historyLock.withLock { positionRepository?.getPosition(song.uri) }
+            } else null
+            if (intro <= 0 && saved == null) return@launch
+            val duration = durationMs.first { it > 0L }
+            val target = saved?.takeIf { it in 1 until duration } ?: intro
+            if (player === exo && _currentSong.value?.uri == song.uri && target in 1 until duration) {
+                exo.seekTo(target)
+                publishPosition()
             }
         }
     }
 
-    private fun stopSkipWatch() {
-        skipWatchJob?.cancel()
-        skipWatchJob = null
-    }
-
-    private fun handleSkipIntro() {
-        val settings = settingsRepository ?: return
+    private fun updateHistory(block: suspend () -> Unit) {
+        if (positionRepository == null) return
         scope.launch {
-            val skipIntroMs = settings.skipIntroMsFlow.first()
-            if (skipIntroMs > 0) {
-                player?.seekTo(skipIntroMs)
+            try {
+                historyLock.withLock { block() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DiagLog.e("Player", "Playback history update failed", e)
             }
         }
     }
 
-    private fun saveCurrentPosition() {
-        val song = _currentSong.value ?: return
-        val pos = player?.currentPosition ?: return
-        if (pos <= 0L) return
-        scope.launch(Dispatchers.IO) {
-            try {
-                positionRepository?.savePosition(song.uri, pos)
-            } catch (_: Exception) {
-            }
+    private fun writePosition(song: AudioFile, position: Long) {
+        updateHistory {
+            if (position > 0) positionRepository?.savePosition(song.uri, position)
+            else positionRepository?.clearPosition(song.uri)
         }
     }
 
     fun savePositionNow() {
-        saveCurrentPosition()
-    }
-
-    /** 恢复上次播放位置（仅当开启了记忆位置）。 */
-    suspend fun restorePositionIfNeeded(): Long? {
-        val song = _currentSong.value ?: return null
-        val repo = positionRepository ?: return null
-        val settings = settingsRepository ?: return null
-        val remember = settings.rememberPositionFlow.first()
-        if (!remember) return null
-        val saved = repo.getPosition(song.uri) ?: return null
-        val duration = _durationMs.value
-        if (duration > 0 && saved >= duration) return null
-        player?.seekTo(saved)
-        return saved
-    }
-
-    fun clearPosition(songUri: String) {
-        scope.launch(Dispatchers.IO) {
-            positionRepository?.clearPosition(songUri)
+        val song = _currentSong.value ?: return
+        val exo = player ?: return
+        val position = exo.currentPosition
+        if (position > 0 && exo.playbackState != Player.STATE_ENDED) {
+            writePosition(song, position)
         }
     }
 
-    fun hasItems(): Boolean = _queue.value.isNotEmpty()
-
-    /** 记录最近播放与"继续播放"信息。 */
-    fun recordPlayback() {
+    private fun recordPlayback() {
         val song = _currentSong.value ?: return
-        val exo = player ?: return
-        val pos = exo.currentPosition
-        val duration = exo.duration
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                com.rinplayer.app.AppContainer.recentRepository.addRecent(
-                    com.rinplayer.app.domain.model.RecentSong(
-                        uri = song.uri,
-                        folderId = song.folderId,
-                        relativePath = song.relativePath,
-                        fileName = song.fileName,
-                        fileHash = song.fileHash,
-                        playedAt = System.currentTimeMillis()
-                    )
-                )
-                com.rinplayer.app.AppContainer.settingsRepository.setLastPlayed(song.uri, pos, duration)
-            }
+        val position = livePositionMs()
+        val duration = _durationMs.value
+        updateHistory {
+            AppContainer.recentRepository.addRecent(
+                RecentSong(song.uri, song.folderId, song.relativePath, song.fileName,
+                    song.fileHash, System.currentTimeMillis())
+            )
+            AppContainer.settingsRepository.setLastPlayed(song.uri, position, duration)
         }
     }
 }

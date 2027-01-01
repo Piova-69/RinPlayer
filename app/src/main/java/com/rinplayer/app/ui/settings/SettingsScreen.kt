@@ -1,5 +1,8 @@
 package com.rinplayer.app.ui.settings
 
+import com.rinplayer.app.ui.LocalAnimationsEnabled
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -47,10 +50,12 @@ fun SettingsScreen(
     val homeListState = rememberLazyListState()
     val homeTopAppBarState = rememberTopAppBarState()
 
+    val animations = LocalAnimationsEnabled.current
     AnimatedContent(
         targetState = activeSettingsPage,
         transitionSpec = {
-            (fadeIn(animationSpec = tween(200))).togetherWith(fadeOut(animationSpec = tween(150)))
+            if (animations) fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+            else EnterTransition.None togetherWith ExitTransition.None
         },
         label = "settings_page_transition"
     ) { page ->
@@ -76,7 +81,7 @@ fun SettingsScreen(
                         MiuixSettingsPageGroupCard(
                             pages = pages,
                             onPageClick = { activeSettingsPage = it },
-                            modifier = Modifier.animateItem()
+                            modifier = if (animations) Modifier.animateItem() else Modifier
                         )
                     }
                 }
@@ -95,7 +100,7 @@ fun SettingsScreen(
                         icon = page.icon,
                         title = stringResource(page.titleRes),
                         description = stringResource(page.descriptionRes),
-                        modifier = Modifier.animateItem()
+                        modifier = if (animations) Modifier.animateItem() else Modifier
                     )
                 }
                 when (page) {

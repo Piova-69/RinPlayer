@@ -7,7 +7,8 @@ package com.rinplayer.app.subtitle.model
 data class SubtitleLine(
     val text: String,
     val startMs: Long,
-    val endMs: Long
+    val endMs: Long,
+    val expiresAtEnd: Boolean = false
 ) {
     val isTimed: Boolean get() = endMs >= 0L
 }

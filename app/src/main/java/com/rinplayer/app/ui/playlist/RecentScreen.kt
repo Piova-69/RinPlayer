@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,10 +30,9 @@ import androidx.compose.ui.unit.dp
 import com.rinplayer.app.AppContainer
 import com.rinplayer.app.R
 import com.rinplayer.app.domain.model.AudioFile
+import com.rinplayer.app.domain.model.RecentSong
 import com.rinplayer.app.ui.components.AudioFileRow
 import com.rinplayer.app.util.PlaybackLauncher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,21 +41,13 @@ fun RecentScreen(
     onOpenPlayer: () -> Unit
 ) {
     val context = LocalContext.current
-    val recents by AppContainer.recentRepository.observeRecent().collectAsState(initial = emptyList())
-    var songs by remember { mutableStateOf<List<AudioFile>>(emptyList()) }
+    val recents by remember { AppContainer.recentRepository.observeRecent() }
+        .collectAsState(initial = emptyList())
+    var songs by remember { mutableStateOf<List<Pair<RecentSong, AudioFile>>>(emptyList()) }
 
     LaunchedEffect(recents) {
-        songs = withContext(Dispatchers.IO) {
-            recents.map { recent ->
-                resolveAudioFile(
-                    uri = recent.uri,
-                    folderId = recent.folderId,
-                    relativePath = recent.relativePath,
-                    fileName = recent.fileName,
-                    fileHash = recent.fileHash
-                )
-            }
-        }
+        val entries = recents
+        songs = entries.zip(AppContainer.folderRepository.resolveAudio(entries))
     }
 
     Scaffold(
@@ -91,11 +82,11 @@ fun RecentScreen(
                     )
                 }
             } else {
-                items(songs, key = { it.uri }) { song ->
+                itemsIndexed(songs, key = { _, item -> item.first.uri }) { index, (_, song) ->
                     AudioFileRow(
                         song = song,
                         onClick = {
-                            PlaybackLauncher.play(context, songs, songs.indexOfFirst { it.uri == song.uri })
+                            PlaybackLauncher.play(context, songs.map { it.second }, index)
                             onOpenPlayer()
                         }
                     )

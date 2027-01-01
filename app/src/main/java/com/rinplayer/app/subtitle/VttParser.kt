@@ -61,7 +61,7 @@ object VttParser : SubtitleParser {
             }
             val textContent = block.joinToString("\n").trim().stripVttTags()
             if (textContent.isNotEmpty()) {
-                out.add(SubtitleLine(text = textContent, startMs = startMs, endMs = endMs))
+                out.add(SubtitleLine(textContent, startMs, endMs, expiresAtEnd = true))
             }
         }
 

@@ -1,5 +1,6 @@
 package com.rinplayer.app.ui.settings.miuix
 
+import com.rinplayer.app.ui.LocalAnimationsEnabled
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -340,7 +341,7 @@ internal fun LazyListScope.miuixSettingsSectionCardItem(
 ) {
     item(key = key) {
         MiuixSettingsSectionCard(
-            modifier = Modifier.animateItem(),
+            modifier = if (LocalAnimationsEnabled.current) Modifier.animateItem() else Modifier,
             content = content
         )
     }

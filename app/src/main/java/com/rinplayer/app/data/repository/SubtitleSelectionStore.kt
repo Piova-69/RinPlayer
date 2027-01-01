@@ -43,6 +43,7 @@ class SubtitleSelectionStore(
     suspend fun find(audioUri: String, folderId: Long, relativePath: String): SubtitleSelection? {
         val entries = readEntries()
         entries[audioUri]?.let { return it }
+        if (relativePath.isBlank()) return null
         return entries.values
             .filter { it.folderId == folderId && it.relativePath == relativePath }
             .maxByOrNull { it.updatedAt }
@@ -50,17 +51,27 @@ class SubtitleSelectionStore(
 
     suspend fun save(selection: SubtitleSelection) {
         dataStore.edit { prefs ->
-            val entries = decode(prefs[Keys.ENTRIES]).toMutableMap()
+            val entries = decode(prefs[Keys.ENTRIES]).filterValues {
+                !it.matchesPath(selection.folderId, selection.relativePath)
+            }.toMutableMap()
             entries[selection.audioUri] = selection
             prefs[Keys.ENTRIES] = encode(trim(entries))
         }
     }
 
-    suspend fun remove(audioUri: String) {
+    private fun SubtitleSelection.matchesPath(folder: Long?, path: String?) =
+        !path.isNullOrBlank() && folderId == folder && relativePath == path
+
+    suspend fun remove(audioUri: String, folderId: Long? = null, relativePath: String? = null) {
         dataStore.edit { prefs ->
             val entries = decode(prefs[Keys.ENTRIES])
-            if (!entries.containsKey(audioUri)) return@edit
-            val updated = entries - audioUri
+            val direct = entries[audioUri]
+            val updated = entries.filterValues {
+                it.audioUri != audioUri &&
+                    !it.matchesPath(folderId, relativePath) &&
+                    !it.matchesPath(direct?.folderId, direct?.relativePath)
+            }
+            if (updated.size == entries.size) return@edit
             if (updated.isEmpty()) {
                 prefs.remove(Keys.ENTRIES)
             } else {
